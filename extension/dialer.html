@@ -27,9 +27,19 @@
                 <label for="address">AiPBX portal address</label>
                 <input id="address" type="url" placeholder="https://pbx.example.com" autocomplete="off" required>
                 <label class="checkbox"><input id="selection-menu" type="checkbox"> Show right-click action for selected text</label>
+                <label class="checkbox"><input id="voicemail-notices" type="checkbox"> Notify me about new voicemail</label>
+                <label class="checkbox"><input id="call-notices" type="checkbox"> Notify me about phone calls</label>
                 <button type="submit">Save settings</button>
                 <p id="settings-status" role="status"></p>
+                <p id="notice-status" role="status"></p>
             </form>
+            <form id="configure-tel">
+                <label for="tel-site">Enable phone links on an HTTPS website</label>
+                <input id="tel-site" type="url" placeholder="https://crm.example.com" autocomplete="off" required>
+                <button type="submit">Add website</button>
+            </form>
+            <ul id="tel-sites" aria-label="Websites with phone links enabled"></ul>
+            <p id="tel-status" role="status"></p>
         </details>
     </main>
 </body>
