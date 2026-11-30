@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "AiPBX Browser",
+  "version": "0.1.0",
+  "description": "Send a selected phone number to your AiPBX dialer and open missed calls or voicemail.",
+  "minimum_chrome_version": "121",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "browser@aipbx.bid",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  },
+  "action": {
+    "default_title": "AiPBX Browser",
+    "default_popup": "dialer.html"
+  },
+  "icons": {
+    "16": "icons/favicon-16x16.png",
+    "32": "icons/favicon-32x32.png",
+    "128": "icons/aipbx-128.png"
+  },
+  "options_ui": {
+    "page": "dialer.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "background.js",
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "permissions": [
+    "storage",
+    "scripting",
+    "contextMenus"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ]
+}
