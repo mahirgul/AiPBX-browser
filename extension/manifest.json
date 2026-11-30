@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AiPBX Browser",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "description": "Send a selected phone number to your AiPBX dialer and open missed calls or voicemail.",
   "minimum_chrome_version": "121",
   "browser_specific_settings": {
@@ -31,15 +31,20 @@
   "background": {
     "service_worker": "background.js",
     "scripts": [
-      "background.js"
+      "background.js",
+      "notices.js"
     ]
   },
   "permissions": [
     "storage",
     "scripting",
-    "contextMenus"
+    "contextMenus",
+    "alarms"
   ],
   "optional_host_permissions": [
     "https://*/*"
+  ],
+  "optional_permissions": [
+    "notifications"
   ]
 }

@@ -1,0 +1,265 @@
+(() => {
+    'use strict';
+
+    const api = globalThis.browser ?? chrome;
+    const alarm = 'aipbx-browser-notices';
+    const voicemail = 'aipbx-new-voicemail';
+    const missedCall = 'aipbx-missed-call';
+    const ringPrefix = 'aipbx-incoming-';
+    const ringing = new Map();
+    const firefox = typeof api.runtime.getBrowserInfo === 'function';
+    let connection;
+    let request;
+    let retry;
+    let failures = 0;
+    let generation = 0;
+    let lastStatus;
+
+    function status(state) {
+        if (lastStatus === state) return;
+        lastStatus = state;
+        return api.storage.session.set({ noticeStatus: state }).catch(() => {});
+    }
+
+    async function updateBadge() {
+        const unread = await api.storage.session.get(['voicemailUnread', 'missedUnread']);
+        const active = unread.voicemailUnread || unread.missedUnread;
+        await api.action.setBadgeText({ text: active ? '•' : '' });
+        await api.action.setTitle({ title: active ? 'AiPBX Browser — new phone activity' : 'AiPBX Browser' });
+    }
+
+    function showNotice(id, title, message) {
+        return api.notifications.create(id, {
+            type: 'basic',
+            iconUrl: api.runtime.getURL('icons/aipbx-128.png'),
+            title,
+            message,
+        }).catch(() => {});
+    }
+
+    function notifyVoicemail() {
+        api.storage.session.set({ voicemailUnread: true }).catch(() => {});
+        showNotice(voicemail, 'AiPBX voicemail', 'You have a new voicemail. Click to open your inbox.');
+    }
+
+    function notifyMissedCall() {
+        api.storage.session.set({ missedUnread: true }).catch(() => {});
+        showNotice(missedCall, 'AiPBX missed call', 'You have a missed call. Click to open call history.');
+    }
+
+    function stopRinging(callID) {
+        clearTimeout(ringing.get(callID));
+        ringing.delete(callID);
+        api.notifications?.clear(ringPrefix + callID)?.catch(() => {});
+    }
+
+    function showRinging(callID) {
+        if (typeof callID !== 'string' || !/^[a-f0-9]{64}$/.test(callID) || ringing.has(callID)) return;
+        ringing.set(callID, setTimeout(() => stopRinging(callID), 45000));
+        showNotice(ringPrefix + callID, 'AiPBX incoming call', 'Your extension is ringing. Click to open the AiPBX portal.')
+            .then(() => {
+                if (!ringing.has(callID)) stopRinging(callID);
+            });
+    }
+
+    async function pollNotices(origin, ticket, controller, version, config) {
+        const response = await fetch(new URL('/chat/api/browser-notices', origin), {
+            headers: { Authorization: `Bearer ${ticket}` },
+            credentials: 'omit',
+            cache: 'no-store',
+            redirect: 'error',
+            signal: controller.signal,
+        });
+        if (version !== generation) return;
+        if (!response.ok) {
+            if (response.status === 401) await api.storage.session.remove('noticeTicket');
+            await status('unavailable');
+            return;
+        }
+        const { last_voicemail: voicemailAt, last_missed: missedAt = 0 } = await response.json();
+        const { noticeCursor } = await api.storage.session.get('noticeCursor');
+        if (version !== generation || ![voicemailAt, missedAt].every(stamp => Number.isSafeInteger(stamp) && stamp >= 0)) return;
+        const current = noticeCursor?.origin === origin.origin ? noticeCursor : null;
+        const previousVoicemail = current?.voicemail ?? current?.latest ?? 0;
+        const previousMissed = current?.missed ?? 0;
+        if (current && config.voicemailNotices && voicemailAt > previousVoicemail) notifyVoicemail();
+        if (current && config.callNotices && missedAt > previousMissed) notifyMissedCall();
+        await api.storage.session.set({
+            noticeCursor: { origin: origin.origin, voicemail: Math.max(voicemailAt, previousVoicemail),
+                missed: Math.max(missedAt, previousMissed) },
+        });
+        await status('connected-poll');
+    }
+
+    function reconnect(version) {
+        const delay = Math.min(1000 * (2 ** Math.min(failures++, 6)), 60000);
+        clearTimeout(retry);
+        retry = setTimeout(() => {
+            if (version === generation) connect();
+        }, delay);
+    }
+
+    async function connect() {
+        if (connection || request) return;
+        const version = generation;
+        const controller = new AbortController();
+        request = controller;
+        let guard;
+        try {
+            const config = await api.storage.local.get(['pbxOrigin', 'voicemailNotices', 'callNotices']);
+            const { pbxOrigin, voicemailNotices, callNotices } = config;
+            if (version !== generation) return;
+            if (!pbxOrigin || (!voicemailNotices && !callNotices) ||
+                !await api.permissions.contains({ permissions: ['notifications'] })) {
+                await api.alarms.clear(alarm);
+                await status('disabled');
+                return;
+            }
+            if (!await api.alarms.get(alarm)) await api.alarms.create(alarm, { periodInMinutes: 1 });
+            const origin = new URL(pbxOrigin);
+            if (version !== generation || origin.protocol !== 'https:' || origin.origin !== pbxOrigin) return;
+            if (!await api.permissions.contains({ origins: [`https://${origin.hostname}/*`] })) {
+                await status('portal-permission');
+                return;
+            }
+
+            guard = setTimeout(() => controller.abort(), 8000);
+            const { noticeTicket } = firefox ? await api.storage.session.get('noticeTicket') : {};
+            let ticket = noticeTicket?.origin === origin.origin && noticeTicket.expires > Date.now() + 15000
+                ? noticeTicket.value : '';
+            if (!ticket) {
+                const response = await fetch(new URL('/api/browser_notices.php', origin), {
+                    credentials: 'include',
+                    cache: 'no-store',
+                    redirect: 'error',
+                    signal: controller.signal,
+                });
+                if (version !== generation) return;
+                if (!response.ok) {
+                    await status(response.status === 401 ? 'sign-in' : 'unavailable');
+                    return;
+                }
+                const payload = await response.json();
+                if (version !== generation) return;
+                if (!/^\d+\.\d{3,6}\.\d+\.\d+\.[a-f0-9]{64}$/.test(payload.ticket ?? '')) {
+                    await status('unavailable');
+                    return;
+                }
+                ticket = payload.ticket;
+                if (firefox) {
+                    // The event page may suspend between polls. Session storage is in memory.
+                    await api.storage.session.set({
+                        noticeTicket: { origin: origin.origin, value: ticket, expires: Date.now() + 270000 },
+                    });
+                }
+            }
+            if (version !== generation) return;
+            if (firefox) {
+                await pollNotices(origin, ticket, controller, version, config);
+                return;
+            }
+            const url = new URL('/chat/ws', origin);
+            url.protocol = 'wss:';
+            const socket = new WebSocket(url, ['aipbx-browser-notices', ticket]);
+            connection = socket;
+            let heartbeat = setTimeout(() => socket.close(), 25000);
+            socket.onmessage = event => {
+                if (connection !== socket || version !== generation) return;
+                let message;
+                try {
+                    message = JSON.parse(event.data);
+                } catch {
+                    return;
+                }
+                clearTimeout(heartbeat);
+                heartbeat = setTimeout(() => socket.close(), 28000);
+                if (message.event === 'ready') {
+                    if (failures > 0) failures = 0;
+                    status('connected');
+                } else if (message.event === 'voicemail' && voicemailNotices) {
+                    notifyVoicemail();
+                } else if (message.event === 'missed-call' && callNotices) {
+                    notifyMissedCall();
+                } else if (message.event === 'call-ringing' && callNotices) {
+                    showRinging(message.call_id);
+                } else if (message.event === 'call-ring-ended' && ringing.has(message.call_id)) {
+                    stopRinging(message.call_id);
+                }
+            };
+            socket.onclose = () => {
+                clearTimeout(heartbeat);
+                if (connection !== socket) return;
+                connection = null;
+                for (const id of ringing.keys()) stopRinging(id);
+                status('reconnecting');
+                reconnect(version);
+            };
+        } catch {
+            if (version === generation) await status('unavailable');
+        } finally {
+            clearTimeout(guard);
+            if (request === controller) request = null;
+        }
+    }
+
+    function restart() {
+        generation++;
+        clearTimeout(retry);
+        request?.abort();
+        request = null;
+        const socket = connection;
+        connection = null;
+        socket?.close();
+        for (const id of ringing.keys()) stopRinging(id);
+        failures = 0;
+        connect();
+    }
+
+    api.runtime.onStartup.addListener(restart);
+    api.runtime.onInstalled.addListener(restart);
+    api.alarms.onAlarm.addListener(event => {
+        if (event.name === alarm) connect();
+    });
+    api.permissions.onRemoved.addListener(restart);
+    api.storage.onChanged.addListener((changes, area) => {
+        if (area === 'session' && (changes.voicemailUnread || changes.missedUnread)) {
+            updateBadge().catch(() => {});
+            return;
+        }
+        if (area === 'local' && (changes.voicemailNotices || changes.callNotices || changes.pbxOrigin)) {
+            api.storage.session.remove(['noticeCursor', 'noticeTicket']).catch(() => {});
+            if (changes.pbxOrigin || changes.voicemailNotices?.newValue === false) {
+                api.storage.session.set({ voicemailUnread: false }).catch(() => {});
+                api.notifications?.clear(voicemail)?.catch(() => {});
+            }
+            if (changes.pbxOrigin || changes.callNotices?.newValue === false) {
+                api.storage.session.set({ missedUnread: false }).catch(() => {});
+                api.notifications?.clear(missedCall)?.catch(() => {});
+            }
+            restart();
+        }
+    });
+    async function openPhoneNotice(id) {
+        if (id !== voicemail && id !== missedCall && !id.startsWith(ringPrefix)) return;
+        const config = await api.storage.local.get(['pbxOrigin', 'voicemailNotices', 'callNotices']);
+        if (config.pbxOrigin) {
+            if (id === voicemail && config.voicemailNotices) {
+                await api.tabs.create({ url: new URL('/my-phone?tab=voicemail', config.pbxOrigin).href });
+            } else if (id === missedCall && config.callNotices) {
+                await api.tabs.create({ url: new URL('/my-phone?tab=history&filter=missed', config.pbxOrigin).href });
+            } else if (id.startsWith(ringPrefix) && config.callNotices) {
+                await api.tabs.create({ url: new URL('/my-phone', config.pbxOrigin).href });
+            }
+        }
+        if (id === voicemail) await api.storage.session.set({ voicemailUnread: false });
+        if (id === missedCall) await api.storage.session.set({ missedUnread: false });
+        await api.notifications.clear(id);
+    }
+    api.notifications?.onClicked.addListener(openPhoneNotice);
+    api.permissions.onAdded.addListener(event => {
+        if ((event.permissions ?? []).includes('notifications')) {
+            api.notifications?.onClicked.addListener(openPhoneNotice);
+            restart();
+        }
+    });
+})();

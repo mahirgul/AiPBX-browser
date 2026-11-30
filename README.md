@@ -2,7 +2,7 @@
 
 Chrome and Firefox extension for [AiPBX](https://github.com/mahirgul/AiPBX) users.
 
-**Status: local pilot (0.1.0).**
+**Current release: 0.4.0.**
 
 See the [roadmap](ROADMAP.md) for the first release and [ideas](IDEAS.md) for proposals.
 
@@ -17,9 +17,19 @@ See the [roadmap](ROADMAP.md) for the first release and [ideas](IDEAS.md) for pr
 
 To use a number from another web page, enable the right-click action in settings. Select just the number and choose **Prepare selected number in AiPBX**. The extension shows the selection for review before sending it to the portal. It handles ordinary digits, an optional international prefix `+`, common visual separators and pasted simple `tel:` links.
 
+To review a number by clicking a `tel:` link, add the exact HTTPS website under **Settings** and grant access to that host. Reload the website, click a phone link and review the number. Remove the site from the list to turn off this behavior.
+
 **Missed calls** and **Voicemail** open the corresponding views in My Phone using the existing portal session.
 
-The pilot uses the existing portal session and phone permissions. The portal address and menu preference are stored locally in the browser. The extension accesses the configured PBX host only and keeps the selected number in browser session memory until the review form reads it.
+The pilot uses the existing portal session and phone permissions. The portal address, enabled phone-link sites and menu preference are stored locally in the browser. The extension accesses the configured PBX and sites you explicitly enable and keeps the selected number in browser session memory until the review form reads it.
+
+## Phone notifications
+
+Phone notifications require AiPBX 1.82.11 or later. Sign in to the portal and choose whether to enable call notifications, voicemail notifications, or both in the extension settings. Grant browser notification permission. Keep the browser running after closing the portal tab.
+
+- Chrome and Edge show incoming call alerts while your extension rings. Click the alert to open My Phone.
+- Chrome and Edge receive missed-call and voicemail alerts live. Firefox checks for these events once a minute. Click an alert to open the corresponding My Phone view.
+- Missed-call alerts cover unanswered calls offered directly to one extension. Queue and parallel offers can still show incoming call alerts in Chrome and Edge.
 
 ## Store packages
 

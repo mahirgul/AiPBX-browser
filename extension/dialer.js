@@ -8,15 +8,15 @@ const number = element('number');
 const prepare = element('prepare');
 let pbxOrigin = '';
 
-function parseOrigin(value) {
+function parseOrigin(value, name = 'your AiPBX portal') {
     try {
         const url = new URL(value.trim());
-        if (url.protocol === 'https:' && !url.username && !url.password &&
+        if (url.protocol === 'https:' && url.hostname && !url.hostname.includes('*') && !url.username && !url.password &&
             url.pathname === '/' && !url.search && !url.hash) return url.origin;
     } catch {
         // Require a complete HTTPS address.
     }
-    throw new Error('Enter the HTTPS address of your AiPBX portal.');
+    throw new Error(`Enter the HTTPS address of ${name}.`);
 }
 
 function hostPermission(origin) {
@@ -125,21 +125,91 @@ element('configure').addEventListener('submit', async event => {
     save.disabled = true;
     try {
         const origin = parseOrigin(address.value);
-        if (!await api.permissions.request(hostPermission(origin))) {
+        const voicemailNotices = element('voicemail-notices').checked;
+        const callNotices = element('call-notices').checked;
+        const permission = hostPermission(origin);
+        if (voicemailNotices || callNotices) permission.permissions = ['notifications'];
+        if (!await api.permissions.request(permission)) {
             throw new Error('Allow access to your AiPBX portal to prepare numbers.');
         }
         const oldOrigin = pbxOrigin;
-        await api.storage.local.set({ pbxOrigin: origin, selectionMenu: element('selection-menu').checked });
+        await api.storage.local.set({ pbxOrigin: origin, selectionMenu: element('selection-menu').checked, voicemailNotices, callNotices });
         setOrigin(origin);
         address.value = origin;
         if (oldOrigin && new URL(oldOrigin).hostname !== new URL(origin).hostname) {
-            await api.permissions.remove(hostPermission(oldOrigin));
+            await releaseHost(oldOrigin);
         }
         status.textContent = 'Settings saved.';
     } catch (error) {
         status.textContent = error.message;
     } finally {
         save.disabled = false;
+    }
+});
+
+async function releaseHost(origin) {
+    const { pbxOrigin: portal, telSites = [] } = await api.storage.local.get(['pbxOrigin', 'telSites']);
+    const hostname = new URL(origin).hostname;
+    if (![portal, ...telSites].some(url => url && new URL(url).hostname === hostname)) {
+        await api.permissions.remove(hostPermission(origin));
+    }
+}
+
+async function renderTelSites() {
+    const { telSites = [] } = await api.storage.local.get('telSites');
+    const list = element('tel-sites');
+    list.replaceChildren(...telSites.map(origin => {
+        const item = document.createElement('li');
+        const label = document.createElement('span');
+        label.textContent = origin;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = 'Remove';
+        remove.setAttribute('aria-label', `Remove ${origin}`);
+        remove.addEventListener('click', async () => {
+            const status = element('tel-status');
+            try {
+                const { telSites: current = [] } = await api.storage.local.get('telSites');
+                await api.storage.local.set({ telSites: current.filter(site => site !== origin) });
+                await releaseHost(origin);
+                await syncTelSettings();
+                status.textContent = 'Website removed.';
+            } catch (error) {
+                status.textContent = error.message;
+            }
+        });
+        item.append(label, remove);
+        return item;
+    }));
+}
+
+async function syncTelSettings() {
+    await renderTelSites();
+    const result = await api.runtime.sendMessage({ type: 'syncTelSites' });
+    if (!result?.ok) throw new Error('Could not update phone link handling. Reload the extension and try again.');
+}
+
+element('configure-tel').addEventListener('submit', async event => {
+    event.preventDefault();
+    const status = element('tel-status');
+    const field = element('tel-site');
+    const button = event.submitter;
+    button.disabled = true;
+    try {
+        if (!pbxOrigin) throw new Error('Save your AiPBX portal address first.');
+        const origin = parseOrigin(field.value, 'the website');
+        if (!await api.permissions.request(hostPermission(origin))) {
+            throw new Error('Allow access to this website to handle its phone links.');
+        }
+        const { telSites = [] } = await api.storage.local.get('telSites');
+        await api.storage.local.set({ telSites: [...new Set([...telSites, origin])] });
+        await syncTelSettings();
+        field.value = '';
+        status.textContent = 'Website added. Reload its open pages to use the phone links.';
+    } catch (error) {
+        status.textContent = error.message;
+    } finally {
+        button.disabled = false;
     }
 });
 
@@ -179,8 +249,30 @@ element('dial').addEventListener('submit', async event => {
     }
 });
 
+function renderNoticeStatus(state) {
+    const labels = {
+        connected: 'Phone notifications connected.',
+        'connected-poll': 'Checking for missed calls and voicemail every minute.',
+        'sign-in': 'Sign in to the AiPBX portal to receive notifications.',
+        'portal-permission': 'Save settings to permit access to the AiPBX portal.',
+        unavailable: 'Phone notifications are unavailable on this portal.',
+        reconnecting: 'Reconnecting phone notifications…',
+    };
+    element('notice-status').textContent = labels[state] || '';
+}
+
+api.storage.onChanged.addListener((changes, area) => {
+    if (area === 'session' && changes.noticeStatus) renderNoticeStatus(changes.noticeStatus.newValue);
+});
+
+for (const [id, flag] of [['voicemail', 'voicemailUnread'], ['missed', 'missedUnread']]) {
+    element(id).addEventListener('click', () => {
+        api.storage.session.set({ [flag]: false }).catch(() => {});
+    });
+}
+
 async function initialize() {
-    const config = await api.storage.local.get(['pbxOrigin', 'selectionMenu']);
+    const config = await api.storage.local.get(['pbxOrigin', 'selectionMenu', 'voicemailNotices', 'callNotices']);
     if (config.pbxOrigin) {
         setOrigin(parseOrigin(config.pbxOrigin));
         address.value = pbxOrigin;
@@ -188,6 +280,10 @@ async function initialize() {
         element('settings').open = true;
     }
     element('selection-menu').checked = !!config.selectionMenu;
+    element('voicemail-notices').checked = !!config.voicemailNotices;
+    element('call-notices').checked = !!config.callNotices;
+    renderNoticeStatus((await api.storage.session.get('noticeStatus')).noticeStatus);
+    await renderTelSites();
     const key = location.hash.slice(1);
     if (/^selection-[a-f0-9-]{36}$/.test(key)) {
         history.replaceState(null, '', location.pathname);
