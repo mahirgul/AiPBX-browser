@@ -35,8 +35,9 @@ AiPBX Browser should give office staff a way to prepare calls from a CRM, answer
 ## 0.4.0 release checklist
 
 - [x] Build Chrome, Edge and Firefox ZIPs and verify notifications on the demo with the portal tab closed.
-- [ ] Release the AiPBX server support for browser notifications. The extension requires this update for alerts.
+- [x] Release server support in [AiPBX 1.82.11](https://github.com/mahirgul/AiPBX/releases/tag/v1.82.11). The extension requires this update for alerts.
 - [x] Publish and verify the [HTTPS privacy policy](https://aipbx.bid/browser-privacy/) covering the optional notification permission, short-lived tickets and local event markers.
-- [ ] Review the three store submissions with the updated [listing and permission explanations](store/LISTING.md), then send the packages for review.
+- [x] Publish the three ZIPs in the [GitHub release](https://github.com/mahirgul/AiPBX-browser/releases/tag/v0.4.0).
+- [ ] Review the Chrome, Edge and Firefox submissions with the updated [listing and permission explanations](store/LISTING.md), then send the packages for review.
 
 Proposals beyond this work go in [Ideas](IDEAS.md).
