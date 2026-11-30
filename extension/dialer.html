@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AiPBX Browser</title>
+    <link rel="stylesheet" href="dialer.css">
+    <script defer src="dialer.js"></script>
+</head>
+<body>
+    <main>
+        <h1><img src="icons/favicon-32x32.png" width="24" height="24" alt=""> AiPBX Browser</h1>
+        <form id="dial">
+            <label for="number">Phone number</label>
+            <input id="number" type="tel" placeholder="+43 1 234567" autocomplete="off" maxlength="96" required>
+            <button id="prepare" type="submit" disabled>Prepare in AiPBX</button>
+        </form>
+        <p id="dial-status" role="status"></p>
+        <nav id="portal-links" aria-label="AiPBX shortcuts" hidden>
+            <a id="portal" target="_blank" rel="noopener">Portal</a>
+            <a id="missed" target="_blank" rel="noopener">Missed calls</a>
+            <a id="voicemail" target="_blank" rel="noopener">Voicemail</a>
+        </nav>
+        <details id="settings">
+            <summary>Settings</summary>
+            <form id="configure">
+                <label for="address">AiPBX portal address</label>
+                <input id="address" type="url" placeholder="https://pbx.example.com" autocomplete="off" required>
+                <label class="checkbox"><input id="selection-menu" type="checkbox"> Show right-click action for selected text</label>
+                <button type="submit">Save settings</button>
+                <p id="settings-status" role="status"></p>
+            </form>
+        </details>
+    </main>
+</body>
+</html>
