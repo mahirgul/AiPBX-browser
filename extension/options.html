@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AiPBX Browser Settings</title>
+    <link rel="stylesheet" href="dialer.css">
+    <script defer src="portal-dial.js"></script>
+    <script defer src="options.js"></script>
+</head>
+<body class="settings-page">
+    <main>
+        <h1><img src="icons/favicon-32x32.png" width="24" height="24" alt=""> AiPBX Browser Settings</h1>
+        <form id="configure">
+            <label for="address">AiPBX portal address</label>
+            <input id="address" type="url" placeholder="https://pbx.example.com" autocomplete="off" required>
+            <label class="checkbox"><input id="selection-menu" type="checkbox"> Show right-click action for selected text</label>
+            <label class="checkbox"><input id="review-before-calling" type="checkbox" checked> Review numbers before calling</label>
+            <label class="checkbox"><input id="voicemail-notices" type="checkbox"> Notify me about new voicemail</label>
+            <label class="checkbox"><input id="call-notices" type="checkbox"> Notify me about phone calls</label>
+            <fieldset>
+                <legend>Dialing format</legend>
+                <label class="checkbox"><input id="convert-plus" type="checkbox"> Replace a leading + with 00</label>
+                <label for="outside-prefix">Outside-line prefix</label>
+                <input id="outside-prefix" type="text" inputmode="numeric" pattern="[0-9]{0,6}" maxlength="6"
+                    placeholder="e.g. 9" autocomplete="off" aria-describedby="prefix-help">
+                <p id="prefix-help">Leave blank for no prefix. The prefix is added after any + conversion.</p>
+                <label for="extension-length">Skip the outside-line prefix for numbers up to this many digits</label>
+                <select id="extension-length">
+                    <option value="0">Never skip by length</option>
+                    <option value="2">2 digits</option>
+                    <option value="3">3 digits</option>
+                    <option value="4">4 digits</option>
+                    <option value="5">5 digits</option>
+                    <option value="6" selected>6 digits</option>
+                    <option value="7">7 digits</option>
+                    <option value="8">8 digits</option>
+                </select>
+                <output id="dial-example" for="convert-plus outside-prefix"></output>
+            </fieldset>
+            <button type="submit">Save settings</button>
+            <p id="settings-status" role="status"></p>
+            <p id="notice-status" role="status"></p>
+        </form>
+        <section id="configure-tel" aria-label="Website phone links">
+            <button id="tel-toggle" type="button">Enable phone links on all websites</button>
+            <button id="tel-legacy-off" type="button" hidden>Turn off phone links</button>
+            <button id="restore-portal" type="button" hidden>Restore AiPBX portal access</button>
+            <p id="tel-description" role="status"></p>
+            <p id="tel-status" role="status"></p>
+        </section>
+    </main>
+</body>
+</html>

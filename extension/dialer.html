@@ -5,42 +5,66 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>AiPBX Browser</title>
     <link rel="stylesheet" href="dialer.css">
+    <script defer src="portal-dial.js"></script>
     <script defer src="dialer.js"></script>
+    <script defer src="phone-panel.js"></script>
 </head>
 <body>
     <main>
-        <h1><img src="icons/favicon-32x32.png" width="24" height="24" alt=""> AiPBX Browser</h1>
+        <header class="popup-heading">
+            <h1><img src="icons/favicon-32x32.png" width="24" height="24" alt=""> AiPBX Browser</h1>
+            <button id="open-settings" type="button">Settings</button>
+        </header>
         <form id="dial">
             <label for="number">Phone number</label>
-            <input id="number" type="tel" placeholder="+43 1 234567" autocomplete="off" maxlength="96" required>
+            <input id="number" type="tel" placeholder="+43 1 234567" autocomplete="off" required>
+            <output id="dial-preview" for="number" hidden></output>
             <button id="prepare" type="submit" disabled>Prepare in AiPBX</button>
         </form>
         <p id="dial-status" role="status"></p>
+        <section id="call-panel" class="phone-section" aria-label="Current call" hidden>
+            <p id="call-state" role="status"></p>
+            <div class="phone-actions">
+                <button type="button" data-call="answer" hidden>Answer</button>
+                <button type="button" data-call="reject" hidden>Decline</button>
+                <button type="button" data-call="hangup" hidden>Hang up</button>
+                <button type="button" data-call="mute" hidden>Mute</button>
+                <button type="button" data-call="hold" hidden>Hold</button>
+                <button type="button" data-call="park" hidden>Park</button>
+            </div>
+            <form id="transfer-form" class="phone-row" hidden>
+                <input id="transfer-target" type="tel" placeholder="Extension" aria-label="Transfer to" required>
+                <button type="submit">Transfer</button>
+            </form>
+            <p id="call-result" role="status"></p>
+        </section>
+        <details id="directory-panel" class="phone-section">
+            <summary>Directory and favorites</summary>
+            <label for="directory-search">Name or extension</label>
+            <input id="directory-search" type="search" autocomplete="off" maxlength="80">
+            <ul id="directory-results" class="phone-list" aria-label="Search results"></ul>
+            <h2 id="favorites-title" hidden>Favorites</h2>
+            <ul id="favorites" class="phone-list" aria-labelledby="favorites-title"></ul>
+            <p id="directory-status" role="status"></p>
+        </details>
+        <details id="agent-panel" class="phone-section">
+            <summary>Availability and queues</summary>
+            <div class="phone-actions">
+                <button id="dnd-toggle" type="button" hidden>Do Not Disturb</button>
+                <button id="refresh-agent" type="button">Refresh</button>
+            </div>
+            <ul id="queues" class="phone-list" aria-label="Assigned queues"></ul>
+            <div id="break-controls" class="phone-row" hidden>
+                <select id="break-reason" aria-label="Break reason"></select>
+                <button id="break-toggle" type="button">Start break</button>
+            </div>
+            <p id="agent-status" role="status"></p>
+        </details>
         <nav id="portal-links" aria-label="AiPBX shortcuts" hidden>
             <a id="portal" target="_blank" rel="noopener">Portal</a>
             <a id="missed" target="_blank" rel="noopener">Missed calls</a>
             <a id="voicemail" target="_blank" rel="noopener">Voicemail</a>
         </nav>
-        <details id="settings">
-            <summary>Settings</summary>
-            <form id="configure">
-                <label for="address">AiPBX portal address</label>
-                <input id="address" type="url" placeholder="https://pbx.example.com" autocomplete="off" required>
-                <label class="checkbox"><input id="selection-menu" type="checkbox"> Show right-click action for selected text</label>
-                <label class="checkbox"><input id="voicemail-notices" type="checkbox"> Notify me about new voicemail</label>
-                <label class="checkbox"><input id="call-notices" type="checkbox"> Notify me about phone calls</label>
-                <button type="submit">Save settings</button>
-                <p id="settings-status" role="status"></p>
-                <p id="notice-status" role="status"></p>
-            </form>
-            <form id="configure-tel">
-                <label for="tel-site">Enable phone links on an HTTPS website</label>
-                <input id="tel-site" type="url" placeholder="https://crm.example.com" autocomplete="off" required>
-                <button type="submit">Add website</button>
-            </form>
-            <ul id="tel-sites" aria-label="Websites with phone links enabled"></ul>
-            <p id="tel-status" role="status"></p>
-        </details>
     </main>
 </body>
 </html>

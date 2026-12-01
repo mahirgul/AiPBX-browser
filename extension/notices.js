@@ -28,12 +28,13 @@
         await api.action.setTitle({ title: active ? 'AiPBX Browser — new phone activity' : 'AiPBX Browser' });
     }
 
-    function showNotice(id, title, message) {
+    function showNotice(id, title, message, buttons = []) {
         return api.notifications.create(id, {
             type: 'basic',
             iconUrl: api.runtime.getURL('icons/aipbx-128.png'),
             title,
             message,
+            ...(buttons.length ? { buttons } : {}),
         }).catch(() => {});
     }
 
@@ -48,18 +49,28 @@
     }
 
     function stopRinging(callID) {
-        clearTimeout(ringing.get(callID));
+        clearTimeout(ringing.get(callID)?.timer);
         ringing.delete(callID);
         api.notifications?.clear(ringPrefix + callID)?.catch(() => {});
     }
 
-    function showRinging(callID) {
+    async function showRinging(callID) {
         if (typeof callID !== 'string' || !/^[a-f0-9]{64}$/.test(callID) || ringing.has(callID)) return;
-        ringing.set(callID, setTimeout(() => stopRinging(callID), 45000));
-        showNotice(ringPrefix + callID, 'AiPBX incoming call', 'Your extension is ringing. Click to open the AiPBX portal.')
-            .then(() => {
-                if (!ringing.has(callID)) stopRinging(callID);
-            });
+        const ring = { timer: setTimeout(() => stopRinging(callID), 45000) };
+        ringing.set(callID, ring);
+        const { pbxOrigin } = await api.storage.local.get('pbxOrigin');
+        if (pbxOrigin && api.notifications?.onButtonClicked) {
+            ring.call = await AiPbxPhone.ringingCall(pbxOrigin);
+            if (!ring.call && ringing.get(callID) === ring) {
+                await new Promise(resolve => setTimeout(resolve, 350));
+                ring.call = await AiPbxPhone.ringingCall(pbxOrigin);
+            }
+        }
+        if (ringing.get(callID) !== ring) return;
+        ring.origin = pbxOrigin;
+        const buttons = ring.call ? [{ title: 'Answer' }, { title: 'Decline' }] : [];
+        await showNotice(ringPrefix + callID, 'AiPBX incoming call', 'Your extension is ringing. Click to open the AiPBX portal.', buttons);
+        if (ringing.get(callID) !== ring) api.notifications?.clear(ringPrefix + callID)?.catch(() => {});
     }
 
     async function pollNotices(origin, ticket, controller, version, config) {
@@ -141,7 +152,7 @@
                 }
                 const payload = await response.json();
                 if (version !== generation) return;
-                if (!/^\d+\.\d{3,6}\.\d+\.\d+\.[a-f0-9]{64}$/.test(payload.ticket ?? '')) {
+                if (!/^\d+\.\d{2,8}\.\d+\.\d+\.[a-f0-9]{64}$/.test(payload.ticket ?? '')) {
                     await status('unavailable');
                     return;
                 }
@@ -181,7 +192,7 @@
                 } else if (message.event === 'missed-call' && callNotices) {
                     notifyMissedCall();
                 } else if (message.event === 'call-ringing' && callNotices) {
-                    showRinging(message.call_id);
+                    showRinging(message.call_id).catch(() => {});
                 } else if (message.event === 'call-ring-ended' && ringing.has(message.call_id)) {
                     stopRinging(message.call_id);
                 }
@@ -255,10 +266,26 @@
         if (id === missedCall) await api.storage.session.set({ missedUnread: false });
         await api.notifications.clear(id);
     }
-    api.notifications?.onClicked.addListener(openPhoneNotice);
+    async function onCallButton(id, index) {
+        if (!id.startsWith(ringPrefix) || (index !== 0 && index !== 1)) return;
+        const callID = id.slice(ringPrefix.length);
+        const ring = ringing.get(callID);
+        if (!ring?.call) return;
+        const result = await AiPbxPhone.commandCall(ring.origin, index === 0 ? 'answer' : 'reject', ring.call).catch(() => null);
+        if (index === 0 && result?.ok) {
+            await api.tabs.update(ring.call.tabId, { active: true }).catch(() => {});
+        }
+        stopRinging(callID);
+    }
+
+    function registerNotificationActions() {
+        api.notifications?.onClicked.addListener(openPhoneNotice);
+        api.notifications?.onButtonClicked?.addListener(onCallButton);
+    }
+    registerNotificationActions();
     api.permissions.onAdded.addListener(event => {
         if ((event.permissions ?? []).includes('notifications')) {
-            api.notifications?.onClicked.addListener(openPhoneNotice);
+            registerNotificationActions();
             restart();
         }
     });
