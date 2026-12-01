@@ -1,20 +1,21 @@
 'use strict';
 
-if (typeof importScripts === 'function') importScripts('notices.js');
+if (typeof importScripts === 'function') importScripts('portal-dial.js', 'browser-phone.js', 'notices.js');
 
 const api = globalThis.browser ?? chrome;
 
 const menuId = 'aipbx-prepare-selection';
+const dialSettings = ['pbxOrigin', 'reviewBeforeCalling', 'convertPlus', 'outsidePrefix', 'extensionLength'];
 let menuRefresh = Promise.resolve();
 
 async function updateMenu() {
-    const { selectionMenu } = await api.storage.local.get('selectionMenu');
+    const { selectionMenu, reviewBeforeCalling } = await api.storage.local.get(['selectionMenu', 'reviewBeforeCalling']);
     await api.contextMenus.removeAll();
     if (selectionMenu) {
         await new Promise((resolve, reject) => {
             chrome.contextMenus.create({
                 id: menuId,
-                title: 'Prepare selected number in AiPBX',
+                title: reviewBeforeCalling === false ? 'Call selected number in AiPBX' : 'Prepare selected number in AiPBX',
                 contexts: ['selection'],
                 documentUrlPatterns: ['https://*/*', 'http://*/*'],
             }, () => {
@@ -33,16 +34,16 @@ function refreshMenu() {
 api.runtime.onInstalled.addListener(refreshMenu);
 api.runtime.onStartup.addListener(refreshMenu);
 api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.selectionMenu) refreshMenu();
+    if (area === 'local' && (changes.selectionMenu || changes.reviewBeforeCalling)) refreshMenu();
 });
 
-async function openReview(number) {
+async function openReview(number, windowId, message = '') {
     const key = `selection-${crypto.randomUUID()}`;
-    await api.storage.session.set({ [key]: number });
+    await api.storage.session.set({ [key]: { number, message } });
     const url = new URL(api.runtime.getURL('dialer.html'));
     url.hash = key;
     try {
-        await api.tabs.create({ url: url.href });
+        await api.tabs.create({ url: url.href, windowId });
         return true;
     } catch {
         await api.storage.session.remove(key);
@@ -50,12 +51,23 @@ async function openReview(number) {
     }
 }
 
-api.contextMenus.onClicked.addListener(async info => {
+async function handleNumber(number, config, windowId) {
+    number = AiPbxDial.cleanNumber(number);
+    if (config.reviewBeforeCalling !== false) return openReview(number, windowId);
+    try {
+        await AiPbxDial.send(config.pbxOrigin, AiPbxDial.formatNumber(number, config), true, windowId);
+        return true;
+    } catch (error) {
+        return openReview(number, windowId, error.message);
+    }
+}
+
+api.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId !== menuId) return;
-    const { selectionMenu } = await api.storage.local.get('selectionMenu');
-    if (!selectionMenu) return;
+    const config = await api.storage.local.get(['selectionMenu', ...dialSettings]);
+    if (!config.selectionMenu) return;
     const selected = info.selectionText || '';
-    await openReview(selected.length <= 96 ? selected : '');
+    await handleNumber(selected, config, tab?.windowId);
 });
 
 const telScriptId = 'aipbx-tel-links';
@@ -63,9 +75,12 @@ let telRegistration = Promise.resolve();
 
 function syncTelSites() {
     const update = telRegistration.catch(() => {}).then(async () => {
-        const { telSites = [] } = await api.storage.local.get('telSites');
+        const { pbxOrigin, telMode, telSites = [] } = await api.storage.local.get(['pbxOrigin', 'telMode', 'telSites']);
         const matches = [];
-        for (const origin of telSites) {
+        if (pbxOrigin && telMode === 'all' && await api.permissions.contains(AiPbxDial.allWebsites)) {
+            matches.push(...AiPbxDial.allWebsites.origins);
+        }
+        for (const origin of pbxOrigin && telMode === undefined ? telSites : []) {
             const hostname = new URL(origin).hostname;
             if (!hostname || hostname.includes('*')) continue;
             const pattern = `https://${hostname}/*`;
@@ -92,22 +107,45 @@ function restoreTelSites() {
 
 api.runtime.onInstalled.addListener(restoreTelSites);
 api.runtime.onStartup.addListener(restoreTelSites);
+api.permissions.onAdded.addListener(restoreTelSites);
 api.permissions.onRemoved.addListener(restoreTelSites);
+api.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes.pbxOrigin || changes.telMode)) restoreTelSites();
+});
 
 api.runtime.onMessage.addListener((message, sender, respond) => {
-    if (message?.type === 'syncTelSites' && sender.url?.split('#')[0] === api.runtime.getURL('dialer.html')) {
+    const fromDialer = sender.url?.split('#')[0] === api.runtime.getURL('dialer.html');
+    if (message?.type === 'phoneRequest' && fromDialer) {
+        AiPbxPhone.request(message.command, message.data).then(respond, error => respond({ ok: false, error: error.message }));
+        return true;
+    }
+    if (message?.type === 'syncTelSites' && sender.url?.split('#')[0] === api.runtime.getURL('options.html')) {
         syncTelSites().then(() => respond({ ok: true }), () => respond({ ok: false }));
+        return true;
+    }
+    if (message?.type === 'sendNumber' && fromDialer && /^\+?\d{1,20}$/.test(message.number ?? '')) {
+        (async () => {
+            const config = await api.storage.local.get(dialSettings);
+            const direct = config.reviewBeforeCalling === false;
+            const number = message.internal === true && /^[0-9]{2,8}$/.test(message.number)
+                ? message.number : AiPbxDial.formatNumber(message.number, config);
+            await AiPbxDial.send(config.pbxOrigin, number, direct, sender.tab?.windowId);
+            return direct;
+        })().then(direct => respond({ ok: true, direct }), error => respond({ ok: false, error: error.message }));
         return true;
     }
     if (message?.type !== 'reviewTel' || sender.frameId !== 0 ||
         !sender.tab || !/^\+?\d{1,20}$/.test(message.number ?? '')) return false;
 
     (async () => {
-        const origin = new URL(sender.url).origin;
-        const { pbxOrigin, telSites = [] } = await api.storage.local.get(['pbxOrigin', 'telSites']);
-        if (!pbxOrigin || !telSites.includes(origin)) return false;
-        if (!await api.permissions.contains({ origins: [`https://${new URL(origin).hostname}/*`] })) return false;
-        return openReview(message.number);
+        const url = new URL(sender.url);
+        if (!['http:', 'https:'].includes(url.protocol)) return false;
+        const config = await api.storage.local.get(['telMode', 'telSites', ...dialSettings]);
+        if (!config.pbxOrigin) return false;
+        const permission = config.telMode === 'all' ? AiPbxDial.allWebsites :
+            config.telMode === undefined && config.telSites?.includes(url.origin) ? AiPbxDial.hostPermission(url.origin) : null;
+        if (!permission || !await api.permissions.contains(permission)) return false;
+        return handleNumber(message.number, config, sender.tab.windowId);
     })().then(ok => respond({ ok }), () => respond({ ok: false }));
     return true;
 });

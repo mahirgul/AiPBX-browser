@@ -1,0 +1,61 @@
+name: Browser extension CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check JavaScript syntax
+        run: |
+          for f in extension/*.js; do
+            node --check "$f"
+          done
+      - name: Build and verify store packages
+        run: |
+          python3 scripts/package.py --out /tmp/aipbx-browser-dist
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          root = Path('.')
+          src = root / 'extension'
+          dist = Path('/tmp/aipbx-browser-dist')
+          expected_files = {
+              p.relative_to(src).as_posix()
+              for p in src.rglob('*')
+              if p.is_file() and p.name != 'manifest.json' and not any(part.startswith('.') for part in p.relative_to(src).parts)
+          } | {'LICENSE', 'manifest.json'}
+
+          src_manifest = json.loads((src / 'manifest.json').read_text(encoding='utf-8'))
+          version = src_manifest['version']
+
+          for target in ('chrome', 'edge', 'firefox'):
+              zip_path = dist / f'ai-pbx-browser-{version}-{target}.zip'
+              assert zip_path.is_file(), f'Missing archive: {zip_path}'
+              with ZipFile(zip_path) as zf:
+                  names = set(zf.namelist())
+                  assert names == expected_files, f'{target} mismatch: {names ^ expected_files}'
+                  manifest = json.loads(zf.read('manifest.json'))
+                  if target == 'firefox':
+                      assert 'minimum_chrome_version' not in manifest
+                      assert 'service_worker' not in manifest['background']
+                      assert manifest['background']['scripts']
+                      assert manifest['browser_specific_settings']['gecko']['id'] == 'browser@aipbx.bid'
+                  else:
+                      assert 'browser_specific_settings' not in manifest
+                      assert 'scripts' not in manifest['background']
+                      assert manifest['background']['service_worker'] == 'background.js'
+                      assert manifest['minimum_chrome_version']
+          print('All 3 extension archives verified.')
+          PY

@@ -4,13 +4,15 @@
     const api = globalThis.browser ?? chrome;
     let enabled = false;
     const readState = config => {
-        enabled = !!config.pbxOrigin && (config.telSites ?? []).includes(location.origin);
+        enabled = !!config.pbxOrigin && (config.telMode === 'all' ||
+            (config.telMode === undefined && config.telSites?.includes(location.origin)));
     };
-    api.storage.local.get(['pbxOrigin', 'telSites']).then(readState);
+    const keys = ['pbxOrigin', 'telMode', 'telSites'];
+    api.storage.local.get(keys).then(readState);
     api.storage.onChanged.addListener((changes, area) => {
-        if (area !== 'local' || (!changes.telSites && !changes.pbxOrigin)) return;
+        if (area !== 'local' || !keys.some(key => changes[key])) return;
         enabled = false;
-        api.storage.local.get(['pbxOrigin', 'telSites']).then(readState);
+        api.storage.local.get(keys).then(readState);
     });
 
     document.addEventListener('click', event => {
@@ -27,8 +29,8 @@
         } catch {
             return;
         }
-        if (!/^[+0-9 ().-]{1,96}$/.test(number)) return;
-        number = number.replace(/[ ().-]/g, '');
+        if (/[;?]/.test(number)) return;
+        number = number.replace(/[^+0-9]/g, '');
         if (!/^\+?\d{1,20}$/.test(number)) return;
 
         event.preventDefault();
