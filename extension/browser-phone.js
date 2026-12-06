@@ -65,7 +65,11 @@ const AiPbxPhone = (() => {
         if (!['queues', 'set-queue', 'pause', 'resume', 'dnd'].includes(command)) return { ok: false };
         const tabs = await AiPbxDial.portalTabs(host);
         if (!tabs.length) throw new Error('Open the signed-in AiPBX portal first.');
-        return await inPortal(tabs[0].id, host, command, data) || { ok: false };
+        for (const tab of tabs) {
+            const out = await inPortal(tab.id, host, command, data);
+            if (out) return out;
+        }
+        return { ok: false };
     }
 
     // Serialized into the existing, signed-in AiPBX page. The caller only chooses from the commands below.
