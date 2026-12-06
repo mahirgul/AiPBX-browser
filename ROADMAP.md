@@ -10,6 +10,14 @@ AiPBX Browser should give office staff a way to prepare calls from a CRM, answer
 - [x] Offer direct calling through the portal when the user turns off number review.
 - [x] Clean selected numbers and configure international conversion and an outside-line prefix in a separate settings tab.
 
+The dialer, selection menu and clicked telephone links use the same phone number
+parser. See the [AiPBX code simplification plan](https://github.com/mahirgul/AiPBX/blob/main/docs/code-simplification.md).
+
+The source review traced the shared parser through the background scripts,
+extension pages and registered telephone link scripts. Keep the parser in
+all three browser packages and keep call settings in the existing dialer
+helper when updating number handling.
+
 ## Calling from CRM pages
 
 - Add optional detection of plain-text phone numbers on enabled sites, with regional number formatting and a preview before dialing.

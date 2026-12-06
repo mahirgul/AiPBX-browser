@@ -8,24 +8,7 @@ const AiPbxDial = (() => {
         return { origins: [`https://${new URL(origin).hostname}/*`] };
     }
 
-    function cleanNumber(value) {
-        let candidate = value.trim();
-        if (/^tel:/i.test(candidate)) {
-            try {
-                candidate = decodeURIComponent(candidate.slice(4));
-            } catch {
-                return '';
-            }
-            if (/[;?]/.test(candidate)) return '';
-        }
-        return candidate.replace(/[^+0-9]/g, '');
-    }
-
-    function parseNumber(value) {
-        const compact = cleanNumber(value);
-        if (!/^\+?\d{1,20}$/.test(compact)) throw new Error('Enter one valid phone number.');
-        return compact;
-    }
+    const { cleanNumber, parseNumber, isDialable } = AiPbxNumber;
 
     function parseOutsidePrefix(value) {
         if (!/^[0-9]{0,6}$/.test(value)) throw new Error('Enter up to six digits for the outside-line prefix.');
@@ -39,7 +22,7 @@ const AiPbxDial = (() => {
         const isExtension = !number.startsWith('+') && /^[0-9]+$/.test(number) && number.length <= extensionLength;
         if (number.startsWith('+') && config.convertPlus === true) number = '00' + number.slice(1);
         if (!isExtension && !number.startsWith('+')) number = prefix + number;
-        if (!/^\+?\d{1,20}$/.test(number)) throw new Error('The number is too long after applying the dialing settings.');
+        if (!isDialable(number)) throw new Error('The number is too long after applying the dialing settings.');
         return number;
     }
 

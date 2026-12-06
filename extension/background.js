@@ -1,6 +1,6 @@
 'use strict';
 
-if (typeof importScripts === 'function') importScripts('portal-dial.js', 'browser-phone.js', 'notices.js');
+if (typeof importScripts === 'function') importScripts('phone-number.js', 'portal-dial.js', 'browser-phone.js', 'notices.js');
 
 const api = globalThis.browser ?? chrome;
 
@@ -90,7 +90,7 @@ function syncTelSites() {
         }
         const [existing] = await api.scripting.getRegisteredContentScripts({ ids: [telScriptId] });
         if (matches.length) {
-            const settings = { id: telScriptId, matches, js: ['tel-links.js'], runAt: 'document_idle' };
+            const settings = { id: telScriptId, matches, js: ['phone-number.js', 'tel-links.js'], runAt: 'document_idle' };
             if (existing) await api.scripting.updateContentScripts([settings]);
             else await api.scripting.registerContentScripts([settings]);
         } else if (existing) {

@@ -23,15 +23,8 @@
         if (!link || link.protocol !== 'tel:' || link.hasAttribute('download')) return;
         const href = link.href;
 
-        let number;
-        try {
-            number = decodeURIComponent(href.slice(4));
-        } catch {
-            return;
-        }
-        if (/[;?]/.test(number)) return;
-        number = number.replace(/[^+0-9]/g, '');
-        if (!/^\+?\d{1,20}$/.test(number)) return;
+        const number = AiPbxNumber.cleanNumber(href);
+        if (!AiPbxNumber.isDialable(number)) return;
 
         event.preventDefault();
         const fallback = () => { location.href = href; };
