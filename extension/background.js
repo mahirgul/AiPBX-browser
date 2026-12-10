@@ -17,7 +17,7 @@ async function updateMenu() {
                 id: menuId,
                 title: reviewBeforeCalling === false ? 'Call selected number in AiPBX' : 'Prepare selected number in AiPBX',
                 contexts: ['selection'],
-                documentUrlPatterns: ['https://*/*', 'http://*/*'],
+                documentUrlPatterns: ['https://*/*'],
             }, () => {
                 const error = chrome.runtime.lastError;
                 if (error) reject(new Error(error.message));
@@ -81,7 +81,13 @@ function syncTelSites() {
             matches.push(...AiPbxDial.allWebsites.origins);
         }
         for (const origin of pbxOrigin && telMode === undefined ? telSites : []) {
-            const hostname = new URL(origin).hostname;
+            let hostname = '';
+            try {
+                const parsed = new URL(origin);
+                if (parsed.protocol === 'https:') hostname = parsed.hostname;
+            } catch {
+                continue;
+            }
             if (!hostname || hostname.includes('*')) continue;
             const pattern = `https://${hostname}/*`;
             if (!matches.includes(pattern) && await api.permissions.contains({ origins: [pattern] })) {
@@ -114,12 +120,14 @@ api.storage.onChanged.addListener((changes, area) => {
 });
 
 api.runtime.onMessage.addListener((message, sender, respond) => {
-    const fromDialer = sender.url?.split('#')[0] === api.runtime.getURL('dialer.html');
+    if (sender.id !== api.runtime.id) return false;
+    const senderUrl = sender.url?.split(/[?#]/)[0];
+    const fromDialer = senderUrl === api.runtime.getURL('dialer.html');
     if (message?.type === 'phoneRequest' && fromDialer) {
         AiPbxPhone.request(message.command, message.data).then(respond, error => respond({ ok: false, error: error.message }));
         return true;
     }
-    if (message?.type === 'syncTelSites' && sender.url?.split('#')[0] === api.runtime.getURL('options.html')) {
+    if (message?.type === 'syncTelSites' && senderUrl === api.runtime.getURL('options.html')) {
         syncTelSites().then(() => respond({ ok: true }), () => respond({ ok: false }));
         return true;
     }
@@ -138,8 +146,13 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
         !sender.tab || !/^\+?\d{1,20}$/.test(message.number ?? '')) return false;
 
     (async () => {
-        const url = new URL(sender.url);
-        if (!['http:', 'https:'].includes(url.protocol)) return false;
+        let url;
+        try {
+            url = new URL(sender.url);
+        } catch {
+            return false;
+        }
+        if (url.protocol !== 'https:') return false;
         const config = await api.storage.local.get(['telMode', 'telSites', ...dialSettings]);
         if (!config.pbxOrigin) return false;
         const permission = config.telMode === 'all' ? AiPbxDial.allWebsites :

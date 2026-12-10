@@ -56,6 +56,10 @@
 
     async function showRinging(callID) {
         if (typeof callID !== 'string' || !/^[a-f0-9]{64}$/.test(callID) || ringing.has(callID)) return;
+        if (ringing.size >= 10) {
+            const oldest = ringing.keys().next().value;
+            if (oldest !== undefined) stopRinging(oldest);
+        }
         const ring = { timer: setTimeout(() => stopRinging(callID), 45000) };
         ringing.set(callID, ring);
         const { pbxOrigin } = await api.storage.local.get('pbxOrigin');
@@ -253,13 +257,22 @@
     async function openPhoneNotice(id) {
         if (id !== voicemail && id !== missedCall && !id.startsWith(ringPrefix)) return;
         const config = await api.storage.local.get(['pbxOrigin', 'voicemailNotices', 'callNotices']);
+        let origin = null;
         if (config.pbxOrigin) {
+            try {
+                const parsed = new URL(config.pbxOrigin);
+                if (parsed.protocol === 'https:' && parsed.origin === config.pbxOrigin) origin = parsed;
+            } catch {
+                origin = null;
+            }
+        }
+        if (origin) {
             if (id === voicemail && config.voicemailNotices) {
-                await api.tabs.create({ url: new URL('/my-phone?tab=voicemail', config.pbxOrigin).href });
+                await api.tabs.create({ url: new URL('/my-phone?tab=voicemail', origin).href });
             } else if (id === missedCall && config.callNotices) {
-                await api.tabs.create({ url: new URL('/my-phone?tab=history&filter=missed', config.pbxOrigin).href });
+                await api.tabs.create({ url: new URL('/my-phone?tab=history&filter=missed', origin).href });
             } else if (id.startsWith(ringPrefix) && config.callNotices) {
-                await api.tabs.create({ url: new URL('/my-phone', config.pbxOrigin).href });
+                await api.tabs.create({ url: new URL('/my-phone', origin).href });
             }
         }
         if (id === voicemail) await api.storage.session.set({ voicemailUnread: false });

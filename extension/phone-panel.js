@@ -103,21 +103,33 @@
         return control;
     }
 
+    function validFavorites(items) {
+        if (!Array.isArray(items)) return [];
+        return items
+            .filter(item => typeof item?.extension === 'string' && /^[0-9]{1,12}$/.test(item.extension))
+            .slice(0, 25)
+            .map(item => ({
+                extension: item.extension,
+                name: typeof item.name === 'string' ? item.name.slice(0, 120) : '',
+            }));
+    }
+
     async function updateFavorites(contact) {
         const key = portal;
+        if (typeof contact?.extension !== 'string' || !/^[0-9]{1,12}$/.test(contact.extension)) return;
         const { phoneFavorites = {} } = await api.storage.local.get('phoneFavorites');
         if (key !== portal || !key) return;
-        const list = phoneFavorites[key] || [];
+        const list = validFavorites(phoneFavorites?.[key]);
         const exists = list.some(item => item.extension === contact.extension);
         if (!exists && list.length >= 25) {
             element('directory-status').textContent = 'You can pin up to 25 favorites.';
             return;
         }
-        phoneFavorites[key] = exists
+        const next = exists
             ? list.filter(item => item.extension !== contact.extension)
-            : [...list, { extension: contact.extension, name: contact.name }];
-        await api.storage.local.set({ phoneFavorites });
-        favorites = phoneFavorites[key];
+            : [...list, { extension: contact.extension, name: typeof contact.name === 'string' ? contact.name.slice(0, 120) : '' }];
+        await api.storage.local.set({ phoneFavorites: { [key]: next } });
+        favorites = next;
         element('directory-status').textContent = '';
         renderDirectory();
     }
@@ -167,7 +179,7 @@
             try {
                 const response = await request('directory', { q });
                 if (version !== searchVersion) return;
-                directory = response.contacts;
+                directory = Array.isArray(response.contacts) ? response.contacts : [];
                 feedback.textContent = directory.length ? '' : 'No matching extensions.';
                 renderDirectory();
             } catch (error) {
@@ -191,7 +203,7 @@
             row.append(name, toggle);
             return row;
         }));
-        element('break-controls').hidden = !agent || !agent.queues.some(queue => queue.joined);
+        element('break-controls').hidden = !agent || !Array.isArray(agent.queues) || !agent.queues.some(queue => queue.joined);
         const reasons = element('break-reason');
         const selected = reasons.value;
         reasons.replaceChildren(...(agent?.reasons?.length ? agent.reasons : ['Break']).map(reason => new Option(reason, reason)));
@@ -211,7 +223,7 @@
             phone = await request('status');
             agent = phone.canControlQueues ? await request('queues') : null;
             status.textContent = phone.dndPending ? 'Do Not Disturb is waiting for Apply in the portal.'
-                : agent && !agent.queues.length ? 'No assigned queues.' : '';
+                : agent && (!Array.isArray(agent.queues) || !agent.queues.length) ? 'No assigned queues.' : '';
         } catch (error) {
             status.textContent = error.message;
         } finally {
@@ -255,7 +267,7 @@
         if (!portal) return;
         const { phoneFavorites = {} } = await api.storage.local.get('phoneFavorites');
         if (current !== portal) return;
-        favorites = phoneFavorites[portal] || [];
+        favorites = validFavorites(phoneFavorites?.[portal]);
         renderDirectory();
         updateCall();
         const data = await request('status').catch(() => null);
