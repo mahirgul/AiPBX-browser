@@ -2,7 +2,7 @@
 
 const AiPbxDial = (() => {
     const api = globalThis.browser ?? chrome;
-    const allWebsites = { origins: ['*://*/*'] };
+    const allWebsites = { origins: ['https://*/*'] };
 
     function hostPermission(origin) {
         return { origins: [`https://${new URL(origin).hostname}/*`] };
@@ -91,7 +91,14 @@ const AiPbxDial = (() => {
     }
 
     async function send(origin, value, direct, windowId) {
-        if (!origin || !await api.permissions.contains(hostPermission(origin))) {
+        let parsed;
+        try {
+            parsed = origin ? new URL(origin) : null;
+        } catch {
+            parsed = null;
+        }
+        if (!parsed || parsed.protocol !== 'https:' || parsed.origin !== origin ||
+            !await api.permissions.contains(hostPermission(origin))) {
             throw new Error('Save settings to grant access to your AiPBX portal.');
         }
 
@@ -116,8 +123,8 @@ const AiPbxDial = (() => {
     async function portalTabs(origin, query = {}) {
         const tabs = await api.tabs.query(query);
         const candidates = tabs.filter(tab => !tab.discarded && tab.status === 'complete' && matchesPortal(tab, origin));
-        return candidates.sort((a, b) => Number(b.active) - Number(a.active) || b.lastAccessed - a.lastAccessed);
+        return candidates.sort((a, b) => Number(b.active) - Number(a.active) || (b.lastAccessed || 0) - (a.lastAccessed || 0));
     }
 
-    return { allWebsites, hostPermission, cleanNumber, parseNumber, parseOutsidePrefix, formatNumber, portalTabs, send };
+    return { allWebsites, hostPermission, matchesPortal, cleanNumber, parseNumber, parseOutsidePrefix, formatNumber, portalTabs, send };
 })();

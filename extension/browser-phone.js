@@ -6,7 +6,14 @@ const AiPbxPhone = (() => {
 
     async function origin() {
         const { pbxOrigin } = await api.storage.local.get('pbxOrigin');
-        if (!pbxOrigin || !await api.permissions.contains(AiPbxDial.hostPermission(pbxOrigin))) {
+        let parsed;
+        try {
+            parsed = pbxOrigin ? new URL(pbxOrigin) : null;
+        } catch {
+            parsed = null;
+        }
+        if (!parsed || parsed.protocol !== 'https:' || parsed.origin !== pbxOrigin ||
+            !await api.permissions.contains(AiPbxDial.hostPermission(pbxOrigin))) {
             throw new Error('Save your AiPBX portal address in Settings.');
         }
         return pbxOrigin;
@@ -22,7 +29,11 @@ const AiPbxPhone = (() => {
         if (response.status === 401 || response.status === 403) throw new Error('Sign in to AiPBX with My Phone access.');
         if (response.status === 404) throw new Error('This AiPBX server needs the Browser Phone update.');
         if (!response.ok) throw new Error('AiPBX phone information is unavailable.');
-        return response.json();
+        try {
+            return await response.json();
+        } catch {
+            throw new Error('AiPBX returned an invalid response.');
+        }
     }
 
     async function inPortal(tabId, host, command, data = {}) {
@@ -52,7 +63,11 @@ const AiPbxPhone = (() => {
 
     async function commandCall(host, command, call, target) {
         if (!callActions.includes(command) || !call?.token || !Number.isInteger(call.tabId)) return { ok: false };
-        return await inPortal(call.tabId, host, command, { token: call.token, target }) || { ok: false };
+        const tab = await api.tabs.get(call.tabId).catch(() => null);
+        if (!tab || tab.discarded || !AiPbxDial.matchesPortal(tab, host)) {
+            return { ok: false, error: 'The portal tab changed.' };
+        }
+        return await inPortal(call.tabId, host, command, { token: call.token, target }).catch(() => null) || { ok: false };
     }
 
     async function request(command, data = {}) {
@@ -66,7 +81,7 @@ const AiPbxPhone = (() => {
         const tabs = await AiPbxDial.portalTabs(host);
         if (!tabs.length) throw new Error('Open the signed-in AiPBX portal first.');
         for (const tab of tabs) {
-            const out = await inPortal(tab.id, host, command, data);
+            const out = await inPortal(tab.id, host, command, data).catch(() => null);
             if (out) return out;
         }
         return { ok: false };
@@ -92,23 +107,28 @@ const AiPbxPhone = (() => {
             return phonePost('dnd', { enabled: data.enabled ? '1' : '0' });
         }
         if (command === 'queues') {
+            if (typeof UIHelper === 'undefined') return failure('Queue access is unavailable for this account.');
             const [memberships, status] = await Promise.all([UIHelper.ccGet('get_queues'), UIHelper.ccGet('get_status')]);
-            if (!memberships?.success || !status?.success) return failure('Queue access is unavailable for this account.');
+            if (!memberships?.success || !status?.success || !Array.isArray(memberships?.queues)) {
+                return failure('Queue access is unavailable for this account.');
+            }
             return {
                 ok: true,
                 queues: memberships.queues.filter(row => row.assigned || row.is_static || row.in_queue)
                     .map(row => ({ name: row.queue_name, title: row.title, joined: row.in_queue, fixed: row.is_static, paused: row.is_paused })),
                 paused: !!status.is_paused,
-                reasons: status.reasons,
+                reasons: Array.isArray(status.reasons) ? status.reasons : [],
             };
         }
         if (command === 'set-queue') {
+            if (typeof UIHelper === 'undefined') return failure('Queue access is unavailable for this account.');
             if (!/^[a-zA-Z0-9_-]{1,80}$/.test(data.name ?? '') || typeof data.join !== 'boolean') {
                 return failure('Choose a valid queue.');
             }
             return ccReply(await UIHelper.ccPost('toggle_queue', { queue_name: data.name, login: data.join ? '1' : '0' }));
         }
         if (command === 'pause' || command === 'resume') {
+            if (typeof UIHelper === 'undefined') return failure('Queue access is unavailable for this account.');
             if (command === 'resume') return ccReply(await UIHelper.ccPost('unpause'));
             const reason = typeof data.reason === 'string' ? data.reason.slice(0, 100) : '';
             return ccReply(await UIHelper.ccPost('pause', { reason }));
@@ -131,6 +151,7 @@ const AiPbxPhone = (() => {
 
         if (token !== data.token) return failure('The call changed. Choose an action for the current call.');
         if (command === 'answer' && status === 'incoming') {
+            if (typeof headerPhoneAnswerCall !== 'function') return failure();
             headerPhoneAnswerCall(false);
             return { ok: true };
         }
@@ -161,7 +182,7 @@ const AiPbxPhone = (() => {
             const hold = !session.isOnHold().local;
             const changed = hold ? session.hold({ useUpdate: true }) : session.unhold({ useUpdate: true });
             if (!changed) return failure('AiPBX could not change hold. Try again once signaling settles.');
-            headerIsOnHold = hold;
+            if (typeof headerIsOnHold !== 'undefined') headerIsOnHold = hold;
             if (typeof updateHoldButtonUI === 'function') updateHoldButtonUI(hold);
             return { ok: true };
         }

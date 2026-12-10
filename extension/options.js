@@ -20,6 +20,15 @@ function parseOrigin(value) {
     throw new Error('Enter the HTTPS address of your AiPBX portal.');
 }
 
+function safeHostname(value) {
+    try {
+        const url = new URL(value);
+        return url.protocol === 'https:' ? url.hostname : '';
+    } catch {
+        return '';
+    }
+}
+
 element('configure').addEventListener('submit', async event => {
     event.preventDefault();
     const status = element('settings-status');
@@ -38,13 +47,20 @@ element('configure').addEventListener('submit', async event => {
             throw new Error('Allow access to your AiPBX portal to prepare numbers.');
         }
         const oldOrigin = pbxOrigin;
+        const { phoneFavorites } = await api.storage.local.get('phoneFavorites');
+        const prunedFavorites = (phoneFavorites && typeof phoneFavorites === 'object' && !Array.isArray(phoneFavorites) && Array.isArray(phoneFavorites[origin]))
+            ? { [origin]: phoneFavorites[origin] }
+            : {};
         await api.storage.local.set({
             pbxOrigin: origin, selectionMenu: element('selection-menu').checked, voicemailNotices, callNotices,
             reviewBeforeCalling: review, convertPlus, outsidePrefix, extensionLength: Number(extensionLength.value),
+            phoneFavorites: prunedFavorites,
         });
         pbxOrigin = origin;
         address.value = origin;
-        if (oldOrigin && new URL(oldOrigin).hostname !== new URL(origin).hostname) {
+        const oldHost = safeHostname(oldOrigin);
+        const newHost = safeHostname(origin);
+        if (oldHost && oldHost !== newHost) {
             await releaseHost(oldOrigin);
         }
         if (!voicemailNotices && !callNotices &&
@@ -61,9 +77,10 @@ element('configure').addEventListener('submit', async event => {
 });
 
 async function releaseHost(origin) {
+    const hostname = safeHostname(origin);
+    if (!hostname) return;
     const { pbxOrigin: portal, telSites = [] } = await api.storage.local.get(['pbxOrigin', 'telSites']);
-    const hostname = new URL(origin).hostname;
-    if (![portal, ...telSites].some(url => url && new URL(url).hostname === hostname)) {
+    if (![portal, ...telSites].some(url => url && safeHostname(url) === hostname)) {
         await api.permissions.remove(hostPermission(origin));
     }
 }
@@ -96,7 +113,13 @@ async function updatePhoneLinks(enable) {
             await api.storage.local.set({ telMode: 'off' });
             await api.storage.local.remove('telSites');
             const portalPattern = pbxOrigin ? hostPermission(pbxOrigin).origins[0] : '';
-            const previous = telSites.map(site => hostPermission(site).origins[0]);
+            const previous = telSites.flatMap(site => {
+                try {
+                    return new URL(site).protocol === 'https:' ? hostPermission(site).origins : [];
+                } catch {
+                    return [];
+                }
+            });
             const origins = [...new Set([...allWebsites.origins, ...previous.filter(pattern => pattern !== portalPattern)])];
             await api.permissions.remove({ origins });
         }
@@ -166,8 +189,13 @@ api.storage.onChanged.addListener((changes, area) => {
 async function initialize() {
     const config = await api.storage.local.get(null);
     if (config.pbxOrigin) {
-        pbxOrigin = parseOrigin(config.pbxOrigin);
-        address.value = pbxOrigin;
+        try {
+            pbxOrigin = parseOrigin(config.pbxOrigin);
+            address.value = pbxOrigin;
+        } catch {
+            pbxOrigin = '';
+            address.value = '';
+        }
     }
     element('selection-menu').checked = !!config.selectionMenu;
     element('review-before-calling').checked = config.reviewBeforeCalling !== false;
