@@ -181,6 +181,12 @@
         }
     }
 
+    globalThis.AiPbxPageNumbers = Object.freeze({
+        isLikelyPhone,
+        shouldSkipElement,
+        PHONE_RE,
+    });
+
     api.storage.local.get(keys).then(applyState);
     api.storage.onChanged.addListener((changes, area) => {
         if (area !== 'local' || !keys.some(k => changes[k])) return;
