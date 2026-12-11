@@ -1,6 +1,6 @@
 'use strict';
 
-if (typeof importScripts === 'function') importScripts('phone-number.js', 'portal-dial.js', 'browser-phone.js', 'notices.js');
+if (typeof importScripts === 'function') importScripts('phone-number.js', 'portal-dial.js', 'browser-phone.js', 'screen-pop.js', 'notices.js');
 
 const api = globalThis.browser ?? chrome;
 
@@ -75,7 +75,7 @@ let telRegistration = Promise.resolve();
 
 function syncTelSites() {
     const update = telRegistration.catch(() => {}).then(async () => {
-        const { pbxOrigin, telMode, telSites = [] } = await api.storage.local.get(['pbxOrigin', 'telMode', 'telSites']);
+        const { pbxOrigin, telMode, telSites = [], detectNumbers } = await api.storage.local.get(['pbxOrigin', 'telMode', 'telSites', 'detectNumbers']);
         const matches = [];
         if (pbxOrigin && telMode === 'all' && await api.permissions.contains(AiPbxDial.allWebsites)) {
             matches.push(...AiPbxDial.allWebsites.origins);
@@ -96,7 +96,8 @@ function syncTelSites() {
         }
         const [existing] = await api.scripting.getRegisteredContentScripts({ ids: [telScriptId] });
         if (matches.length) {
-            const settings = { id: telScriptId, matches, js: ['phone-number.js', 'tel-links.js'], runAt: 'document_idle' };
+            const scripts = detectNumbers ? ['phone-number.js', 'tel-links.js', 'page-numbers.js'] : ['phone-number.js', 'tel-links.js'];
+            const settings = { id: telScriptId, matches, js: scripts, runAt: 'document_idle' };
             if (existing) await api.scripting.updateContentScripts([settings]);
             else await api.scripting.registerContentScripts([settings]);
         } else if (existing) {
@@ -116,7 +117,67 @@ api.runtime.onStartup.addListener(restoreTelSites);
 api.permissions.onAdded.addListener(restoreTelSites);
 api.permissions.onRemoved.addListener(restoreTelSites);
 api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.pbxOrigin || changes.telMode)) restoreTelSites();
+    if (area === 'local' && (changes.pbxOrigin || changes.telMode || changes.detectNumbers)) restoreTelSites();
+});
+
+let popoutWindowId = null;
+
+async function openPopoutWindow() {
+    if (popoutWindowId !== null) {
+        try {
+            await api.windows.update(popoutWindowId, { focused: true });
+            return true;
+        } catch {
+            popoutWindowId = null;
+        }
+    }
+    const url = api.runtime.getURL('dialer.html?popout=1');
+    const created = await api.windows.create({
+        url,
+        type: 'popup',
+        width: 390,
+        height: 640,
+    });
+    popoutWindowId = created?.id ?? null;
+    return popoutWindowId !== null;
+}
+
+api.windows?.onRemoved?.addListener(windowId => {
+    if (windowId === popoutWindowId) popoutWindowId = null;
+});
+
+api.commands?.onCommand?.addListener(async command => {
+    if (command === 'open-popout') {
+        await openPopoutWindow().catch(() => {});
+        return;
+    }
+    if (command !== 'dial-selection') return;
+    try {
+        const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
+        const config = await api.storage.local.get(dialSettings);
+        if (!config.pbxOrigin || !tab?.id || !tab.url?.startsWith('https://')) {
+            await openPopoutWindow();
+            return;
+        }
+        const origin = new URL(tab.url).origin;
+        const allowed = await api.permissions.contains(AiPbxDial.hostPermission(origin)).catch(() => false);
+        if (!allowed) {
+            await openPopoutWindow();
+            return;
+        }
+        const results = await api.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: () => (window.getSelection ? String(window.getSelection()) : '').slice(0, 120),
+        });
+        const selected = AiPbxDial.cleanNumber(results?.[0]?.result || '');
+        if (selected && AiPbxNumber.isDialable(selected)) {
+            await handleNumber(selected, config, tab.windowId);
+        } else {
+            await openPopoutWindow();
+        }
+    } catch {
+        await openPopoutWindow().catch(() => {});
+    }
 });
 
 api.runtime.onMessage.addListener((message, sender, respond) => {
@@ -125,6 +186,10 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
     const fromDialer = senderUrl === api.runtime.getURL('dialer.html');
     if (message?.type === 'phoneRequest' && fromDialer) {
         AiPbxPhone.request(message.command, message.data).then(respond, error => respond({ ok: false, error: error.message }));
+        return true;
+    }
+    if (message?.type === 'openPopout' && fromDialer) {
+        openPopoutWindow().then(ok => respond({ ok }), error => respond({ ok: false, error: error.message }));
         return true;
     }
     if (message?.type === 'syncTelSites' && senderUrl === api.runtime.getURL('options.html')) {

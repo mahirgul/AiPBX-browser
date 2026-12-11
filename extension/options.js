@@ -41,6 +41,8 @@ element('configure').addEventListener('submit', async event => {
         const review = element('review-before-calling').checked;
         const convertPlus = element('convert-plus').checked;
         const outsidePrefix = parseOutsidePrefix(prefix.value);
+        const crmUrlTemplate = AiPbxScreenPop.validateTemplate(element('crm-url-template').value);
+        const crmAutoPop = element('crm-auto-pop').checked && !!crmUrlTemplate;
         const permission = hostPermission(origin);
         if (voicemailNotices || callNotices) permission.permissions = ['notifications'];
         if (!await api.permissions.request(permission)) {
@@ -54,6 +56,7 @@ element('configure').addEventListener('submit', async event => {
         await api.storage.local.set({
             pbxOrigin: origin, selectionMenu: element('selection-menu').checked, voicemailNotices, callNotices,
             reviewBeforeCalling: review, convertPlus, outsidePrefix, extensionLength: Number(extensionLength.value),
+            crmUrlTemplate, crmAutoPop,
             phoneFavorites: prunedFavorites,
         });
         pbxOrigin = origin;
@@ -145,6 +148,14 @@ async function updatePhoneLinks(enable) {
 
 element('tel-toggle').addEventListener('click', () => updatePhoneLinks(!allPhoneLinksEnabled));
 element('tel-legacy-off').addEventListener('click', () => updatePhoneLinks(false));
+element('detect-numbers').addEventListener('change', async event => {
+    const checked = event.target.checked;
+    await api.storage.local.set({ detectNumbers: checked });
+    await api.runtime.sendMessage({ type: 'syncTelSites' }).catch(() => {});
+    element('tel-status').textContent = checked
+        ? 'Plain-text number detection enabled on allowed websites. Reload open tabs to scan.'
+        : 'Plain-text number detection turned off.';
+});
 element('restore-portal').addEventListener('click', async () => {
     try {
         const granted = await api.permissions.request(hostPermission(pbxOrigin));
@@ -204,6 +215,9 @@ async function initialize() {
     extensionLength.value = config.extensionLength ?? 6;
     element('voicemail-notices').checked = !!config.voicemailNotices;
     element('call-notices').checked = !!config.callNotices;
+    element('crm-url-template').value = config.crmUrlTemplate || '';
+    element('crm-auto-pop').checked = !!config.crmAutoPop;
+    element('detect-numbers').checked = !!config.detectNumbers;
     renderNoticeStatus((await api.storage.session.get('noticeStatus')).noticeStatus);
     renderExample();
     await renderPhoneLinks();

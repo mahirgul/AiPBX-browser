@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="dialer.css">
     <script defer src="phone-number.js"></script>
     <script defer src="portal-dial.js"></script>
+    <script defer src="screen-pop.js"></script>
     <script defer src="dialer.js"></script>
     <script defer src="phone-panel.js"></script>
 </head>
@@ -14,7 +15,10 @@
     <main>
         <header class="popup-heading">
             <h1><img src="icons/favicon-32x32.png" width="24" height="24" alt=""> AiPBX Browser</h1>
-            <button id="open-settings" type="button">Settings</button>
+            <div class="heading-actions">
+                <button id="open-popout" type="button" title="Open persistent mini phone window">Pop out</button>
+                <button id="open-settings" type="button">Settings</button>
+            </div>
         </header>
         <form id="dial">
             <label for="number">Phone number</label>
@@ -23,6 +27,13 @@
             <button id="prepare" type="submit" disabled>Prepare in AiPBX</button>
         </form>
         <p id="dial-status" role="status"></p>
+        <section id="recent-panel" class="phone-section" aria-label="Recent numbers" hidden>
+            <div class="recent-header">
+                <h2>Recent</h2>
+                <button id="clear-recent" type="button">Clear</button>
+            </div>
+            <ul id="recent-list" class="recent-list"></ul>
+        </section>
         <section id="call-panel" class="phone-section" aria-label="Current call" hidden>
             <p id="call-state" role="status"></p>
             <div class="phone-actions">
@@ -32,6 +43,7 @@
                 <button type="button" data-call="mute" hidden>Mute</button>
                 <button type="button" data-call="hold" hidden>Hold</button>
                 <button type="button" data-call="park" hidden>Park</button>
+                <button id="open-crm" type="button" hidden>Open in CRM</button>
             </div>
             <form id="transfer-form" class="phone-row" hidden>
                 <input id="transfer-target" type="tel" placeholder="Extension" aria-label="Transfer to" required>

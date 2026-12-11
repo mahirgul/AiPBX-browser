@@ -132,10 +132,51 @@ nav a {
     margin: 0;
 }
 
-#open-settings {
+.heading-actions {
+    display: flex;
+    gap: 6px;
+}
+
+#open-settings, #open-popout {
     min-block-size: 32px;
     padding: 4px 8px;
     font-size: 12px;
+}
+
+.recent-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.recent-header h2 {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 650;
+}
+
+#clear-recent {
+    min-block-size: 24px;
+    padding: 2px 7px;
+    font-size: 11px;
+}
+
+.recent-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.recent-list button {
+    min-block-size: 28px;
+    padding: 3px 8px;
+    font-size: 12px;
+    font-weight: 550;
 }
 
 .settings-page main {

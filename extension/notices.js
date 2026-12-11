@@ -62,8 +62,8 @@
         }
         const ring = { timer: setTimeout(() => stopRinging(callID), 45000) };
         ringing.set(callID, ring);
-        const { pbxOrigin } = await api.storage.local.get('pbxOrigin');
-        if (pbxOrigin && api.notifications?.onButtonClicked) {
+        const { pbxOrigin, crmUrlTemplate, crmAutoPop } = await api.storage.local.get(['pbxOrigin', 'crmUrlTemplate', 'crmAutoPop']);
+        if (pbxOrigin) {
             ring.call = await AiPbxPhone.ringingCall(pbxOrigin);
             if (!ring.call && ringing.get(callID) === ring) {
                 await new Promise(resolve => setTimeout(resolve, 350));
@@ -72,8 +72,13 @@
         }
         if (ringing.get(callID) !== ring) return;
         ring.origin = pbxOrigin;
-        const buttons = ring.call ? [{ title: 'Answer' }, { title: 'Decline' }] : [];
-        await showNotice(ringPrefix + callID, 'AiPBX incoming call', 'Your extension is ringing. Click to open the AiPBX portal.', buttons);
+        if (crmAutoPop && crmUrlTemplate && ring.call?.peer && typeof AiPbxScreenPop !== 'undefined') {
+            const crmUrl = AiPbxScreenPop.buildUrl(crmUrlTemplate, ring.call.peer);
+            if (crmUrl) api.tabs.create({ url: crmUrl }).catch(() => {});
+        }
+        const buttons = ring.call && api.notifications?.onButtonClicked ? [{ title: 'Answer' }, { title: 'Decline' }] : [];
+        const callerText = ring.call?.peer ? `Incoming call from ${ring.call.peer}. Click to open AiPBX.` : 'Your extension is ringing. Click to open the AiPBX portal.';
+        await showNotice(ringPrefix + callID, 'AiPBX incoming call', callerText, buttons);
         if (ringing.get(callID) !== ring) api.notifications?.clear(ringPrefix + callID)?.catch(() => {});
     }
 
@@ -171,7 +176,8 @@
             if (version !== generation) return;
             if (firefox) {
                 await pollNotices(origin, ticket, controller, version, config);
-                return;
+                if (version !== generation) return;
+                // Also open a live WebSocket while the Firefox event page is awake so incoming calls alert immediately.
             }
             const url = new URL('/chat/ws', origin);
             url.protocol = 'wss:';
