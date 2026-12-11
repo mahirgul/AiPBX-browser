@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="dialer.css">
     <script defer src="phone-number.js"></script>
     <script defer src="portal-dial.js"></script>
+    <script defer src="screen-pop.js"></script>
     <script defer src="options.js"></script>
 </head>
 <body class="settings-page">
@@ -39,6 +40,13 @@
                 </select>
                 <output id="dial-example" for="convert-plus outside-prefix"></output>
             </fieldset>
+            <fieldset>
+                <legend>CRM Screen-Pop</legend>
+                <label for="crm-url-template">CRM lookup URL template</label>
+                <input id="crm-url-template" type="url" placeholder="https://crm.example.com/search?phone={number}" autocomplete="off" aria-describedby="crm-help">
+                <p id="crm-help">Optional HTTPS URL containing <code>{number}</code>. Adds an "Open in CRM" button on active/incoming calls.</p>
+                <label class="checkbox"><input id="crm-auto-pop" type="checkbox"> Automatically open CRM tab on incoming calls</label>
+            </fieldset>
             <button type="submit">Save settings</button>
             <p id="settings-status" role="status"></p>
             <p id="notice-status" role="status"></p>
@@ -47,6 +55,7 @@
             <button id="tel-toggle" type="button">Enable phone links on all websites</button>
             <button id="tel-legacy-off" type="button" hidden>Turn off phone links</button>
             <button id="restore-portal" type="button" hidden>Restore AiPBX portal access</button>
+            <label class="checkbox"><input id="detect-numbers" type="checkbox"> Detect plain-text phone numbers on allowed websites (CRM click-to-call)</label>
             <p id="tel-description" role="status"></p>
             <p id="tel-status" role="status"></p>
         </section>

@@ -16,6 +16,7 @@
     let agent = null;
     let directory = [];
     let favorites = [];
+    let crmUrlTemplate = '';
     let searchTimer;
     let searchVersion = 0;
 
@@ -41,6 +42,11 @@
         callPanel.querySelector('[data-call=hold]').textContent = call?.held ? 'Resume' : 'Hold';
         element('transfer-form').hidden = state !== 'active' || !phone?.canMoveCall;
         element('transfer-form').querySelector('button').disabled = callBusy || !call?.canHold;
+        const crmBtn = element('open-crm');
+        const crmHref = call?.peer && crmUrlTemplate && typeof AiPbxScreenPop !== 'undefined'
+            ? AiPbxScreenPop.buildUrl(crmUrlTemplate, call.peer) : '';
+        crmBtn.hidden = !crmHref;
+        crmBtn.dataset.href = crmHref;
     }
 
     async function updateCall() {
@@ -86,6 +92,12 @@
     for (const button of callButtons) {
         button.addEventListener('click', () => controlCall(button.dataset.call));
     }
+    element('open-crm').addEventListener('click', event => {
+        const href = event.currentTarget.dataset.href;
+        if (href && href.startsWith('https://')) {
+            api.tabs.create({ url: href }).catch(() => {});
+        }
+    });
     element('transfer-form').addEventListener('submit', event => {
         event.preventDefault();
         try {
@@ -258,6 +270,8 @@
 
     async function start(host) {
         portal = host || '';
+        const stored = await api.storage.local.get('crmUrlTemplate');
+        crmUrlTemplate = typeof stored.crmUrlTemplate === 'string' ? stored.crmUrlTemplate : '';
         const current = portal;
         phone = call = agent = null;
         directory = favorites = [];

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "AiPBX Browser",
-  "version": "0.5.1",
-  "description": "Send a selected phone number to your AiPBX dialer and open missed calls or voicemail.",
+  "version": "0.6.0",
+  "description": "Click-to-call, pop-out softphone, CRM screen-pop, and live call/voicemail alerts for AiPBX.",
   "minimum_chrome_version": "121",
   "browser_specific_settings": {
     "gecko": {
@@ -34,9 +34,24 @@
       "phone-number.js",
       "portal-dial.js",
       "browser-phone.js",
+      "screen-pop.js",
       "background.js",
       "notices.js"
     ]
+  },
+  "commands": {
+    "dial-selection": {
+      "suggested_key": {
+        "default": "Alt+Shift+D"
+      },
+      "description": "Dial or prepare the selected phone number in AiPBX"
+    },
+    "open-popout": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "Open the persistent AiPBX mini phone window"
+    }
   },
   "permissions": [
     "storage",

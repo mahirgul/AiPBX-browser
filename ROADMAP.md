@@ -20,7 +20,7 @@ helper when updating number handling.
 
 ## Calling from CRM pages
 
-- Add optional detection of plain-text phone numbers on enabled sites, with regional number formatting and a preview before dialing.
+- [x] Add optional detection of plain-text phone numbers on enabled sites (CRM click-to-call) and CRM screen-pop URL templates.
 - [x] Search the AiPBX extension directory with device presence.
 - Keep site-by-site controls so only approved CRM and business websites are scanned.
 
@@ -30,7 +30,7 @@ helper when updating number handling.
 - [x] Pilot live voicemail arrival notifications with the portal tab closed.
 - [x] Show incoming calls with the portal tab closed in Chrome and Edge.
 - [x] Add missed-call notifications and an unread badge in Chrome, Edge and Firefox.
-- Support live incoming call alerts in Firefox.
+- [x] Support live incoming call alerts in Firefox (WebSocket while active + 1-minute alarm poll fallback).
 - [x] Set Do Not Disturb and let authorized queue agents join, leave, pause and resume.
 - Use AiPBX desktop or mobile notifications when the browser process has exited.
 
@@ -39,7 +39,8 @@ helper when updating number handling.
 - [x] Control the portal's registered web phone from the popup and answer or decline there.
 - [x] Add hold, resume, mute, transfer, hangup and call parking for the registered web phone.
 - [x] Pin directory favorites for speed dial and exempt short extensions from the outside-line prefix.
-- Add an independent persistent call window, authorized recording controls and CTI for supported desk phones.
+- [x] Add an independent persistent pop-out call window, quick redial history, and keyboard shortcuts (`Alt+Shift+D`, `Alt+Shift+P`).
+- Add authorized recording controls and server-side CTI (AMI Originate) for desk phones in a future server release.
 - Keep contact, call, recording and queue access within the signed-in user's PBX permissions.
 
 ## 0.4.0 release checklist
