@@ -25,6 +25,8 @@ jobs:
           for f in extension/*.js; do
             node --check "$f"
           done
+      - name: Run browser extension unit tests
+        run: node --test tests/*.test.mjs
       - name: Build and verify store packages
         run: |
           python3 scripts/package.py --out /tmp/aipbx-browser-dist
