@@ -104,20 +104,36 @@ button:disabled, #prepare:disabled {
 
 nav:not([hidden]) {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    align-items: center;
+    justify-content: space-around;
+    gap: 8px;
     margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(71, 95, 124, 0.55);
 }
 
-nav a {
-    padding: 5px 8px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: #182b45;
-    color: var(--accent-hover);
-    font-size: 12px;
-    font-weight: 600;
+.icon-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 34px;
+    block-size: 34px;
+    min-block-size: 34px;
+    padding: 0;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--muted);
     text-decoration: none;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.icon-action:hover,
+.icon-action:focus-visible {
+    background: rgba(128, 211, 255, 0.14);
+    color: var(--accent-hover);
+    outline: none;
 }
 
 .popup-heading {
@@ -130,17 +146,13 @@ nav a {
 
 .popup-heading h1 {
     margin: 0;
+    white-space: nowrap;
 }
 
 .heading-actions {
     display: flex;
-    gap: 6px;
-}
-
-#open-settings, #open-popout {
-    min-block-size: 32px;
-    padding: 4px 8px;
-    font-size: 12px;
+    align-items: center;
+    gap: 2px;
 }
 
 .recent-header {
