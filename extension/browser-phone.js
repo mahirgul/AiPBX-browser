@@ -43,18 +43,18 @@ const AiPbxPhone = (() => {
         return injection?.result;
     }
 
-    async function readCalls(host) {
+    async function readCalls(host, data = {}) {
         const tabs = await AiPbxDial.portalTabs(host);
         const states = await Promise.all(tabs.map(async tab => {
-            const state = await inPortal(tab.id, host, 'call-state').catch(() => null);
+            const state = await inPortal(tab.id, host, 'call-state', data).catch(() => null);
             return state?.token ? { ...state, tabId: tab.id } : null;
         }));
         return states.filter(Boolean);
     }
 
-    async function ringingCall(host) {
+    async function ringingCall(host, extNotices = false) {
         try {
-            const ringing = (await readCalls(host)).filter(call => call.state === 'incoming');
+            const ringing = (await readCalls(host, extNotices ? { extNotices: true } : {})).filter(call => call.state === 'incoming');
             return ringing.length === 1 ? ringing[0] : null;
         } catch {
             return null;
@@ -141,10 +141,17 @@ const AiPbxPhone = (() => {
         const token = String(session.id || '');
         if (!token) return command === 'call-state' ? null : failure();
         if (command === 'call-state') {
+            if (status === 'incoming' && data && data.extNotices) {
+                try {
+                    document.documentElement.dataset.aipbxBrowserExtNotices = '1';
+                    if (typeof clearDesktopNotification === 'function') clearDesktopNotification();
+                } catch (_) {}
+            }
             const peer = session.remote_identity;
             return {
                 token, state: status, muted: !!session.isMuted().audio, held: !!session.isOnHold().local,
                 canHold: active && session._is_confirmed !== false && (session._isReadyToReOffer?.() ?? true),
+                focused: !document.hidden && (typeof document.hasFocus === 'function' ? document.hasFocus() : false),
                 peer: String(peer?.display_name || peer?.uri?.user || '').slice(0, 100),
             };
         }
