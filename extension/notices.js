@@ -64,10 +64,10 @@
         ringing.set(callID, ring);
         const { pbxOrigin, crmUrlTemplate, crmAutoPop } = await api.storage.local.get(['pbxOrigin', 'crmUrlTemplate', 'crmAutoPop']);
         if (pbxOrigin) {
-            ring.call = await AiPbxPhone.ringingCall(pbxOrigin);
+            ring.call = await AiPbxPhone.ringingCall(pbxOrigin, true);
             if (!ring.call && ringing.get(callID) === ring) {
                 await new Promise(resolve => setTimeout(resolve, 350));
-                ring.call = await AiPbxPhone.ringingCall(pbxOrigin);
+                ring.call = await AiPbxPhone.ringingCall(pbxOrigin, true);
             }
         }
         if (ringing.get(callID) !== ring) return;
@@ -76,6 +76,9 @@
             const crmUrl = AiPbxScreenPop.buildUrl(crmUrlTemplate, ring.call.peer);
             if (crmUrl) api.tabs.create({ url: crmUrl }).catch(() => {});
         }
+        // If the user is already looking at the focused AiPBX portal tab, the in-page
+        // incoming call banner is visible — skip the OS desktop notification.
+        if (ring.call?.focused) return;
         const buttons = ring.call && api.notifications?.onButtonClicked ? [{ title: 'Answer' }, { title: 'Decline' }] : [];
         const callerText = ring.call?.peer ? `Incoming call from ${ring.call.peer}. Click to open AiPBX.` : 'Your extension is ringing. Click to open the AiPBX portal.';
         await showNotice(ringPrefix + callID, 'AiPBX incoming call', callerText, buttons);
