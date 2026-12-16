@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AiPBX Browser",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Click-to-call, pop-out softphone, CRM screen-pop, and live call/voicemail alerts for AiPBX.",
   "minimum_chrome_version": "121",
   "browser_specific_settings": {
