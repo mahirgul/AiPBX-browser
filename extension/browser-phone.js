@@ -55,10 +55,32 @@ const AiPbxPhone = (() => {
     async function ringingCall(host, extNotices = false) {
         try {
             const ringing = (await readCalls(host, extNotices ? { extNotices: true } : {})).filter(call => call.state === 'incoming');
-            return ringing.length === 1 ? ringing[0] : null;
+            if (!ringing.length) return null;
+            if (ringing.length === 1) return ringing[0];
+            const focused = ringing.some(c => c.focused);
+            const peers = [...new Set(ringing.map(c => c.peer).filter(Boolean))];
+            return {
+                state: 'incoming',
+                focused,
+                peer: peers.length === 1 ? peers[0] : '',
+                token: '',
+                tabId: null,
+            };
         } catch {
             return null;
         }
+    }
+
+    async function setExtNotices(host, enabled) {
+        try {
+            const parsed = host ? new URL(host) : null;
+            if (!parsed || parsed.protocol !== 'https:' || parsed.origin !== host ||
+                !await api.permissions.contains(AiPbxDial.hostPermission(host))) return;
+            const tabs = await AiPbxDial.portalTabs(host);
+            await Promise.all(tabs.map(tab =>
+                inPortal(tab.id, host, 'ext-notices', { enabled: !!enabled }).catch(() => null)
+            ));
+        } catch {}
     }
 
     async function commandCall(host, command, call, target) {
@@ -102,6 +124,17 @@ const AiPbxPhone = (() => {
             return { ...result, ok: true };
         }
 
+        if (command === 'ext-notices') {
+            try {
+                delete document.documentElement.dataset.aipbxBrowserExtNotices;
+                if (data && data.enabled) {
+                    document.documentElement.dataset.aipbxBrowserExtNoticesUntil = String(Date.now() + 60000);
+                } else {
+                    delete document.documentElement.dataset.aipbxBrowserExtNoticesUntil;
+                }
+            } catch (_) {}
+            return { ok: true };
+        }
         if (command === 'dnd') {
             if (typeof data.enabled !== 'boolean') return failure('Choose a Do Not Disturb state.');
             return phonePost('dnd', { enabled: data.enabled ? '1' : '0' });
@@ -143,7 +176,8 @@ const AiPbxPhone = (() => {
         if (command === 'call-state') {
             if (status === 'incoming' && data && data.extNotices) {
                 try {
-                    document.documentElement.dataset.aipbxBrowserExtNotices = '1';
+                    delete document.documentElement.dataset.aipbxBrowserExtNotices;
+                    document.documentElement.dataset.aipbxBrowserExtNoticesUntil = String(Date.now() + 60000);
                     if (typeof clearDesktopNotification === 'function') clearDesktopNotification();
                 } catch (_) {}
             }
@@ -202,5 +236,5 @@ const AiPbxPhone = (() => {
         return failure();
     }
 
-    return { request, ringingCall, commandCall };
+    return { request, ringingCall, commandCall, setExtNotices };
 })();

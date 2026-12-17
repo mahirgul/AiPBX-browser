@@ -153,7 +153,7 @@ element('selection-pill').addEventListener('change', async event => {
     await api.storage.local.set({ selectionPill: checked });
     await api.runtime.sendMessage({ type: 'syncTelSites' }).catch(() => {});
     element('tel-status').textContent = checked
-        ? 'Floating call button enabled for selected phone numbers on allowed websites.'
+        ? 'Floating call button enabled for selected phone numbers on allowed websites. Reload open tabs to activate.'
         : 'Floating call button turned off.';
 });
 element('detect-numbers').addEventListener('change', async event => {

@@ -144,15 +144,89 @@ test('AiPbxPageNumbers.shouldSkipElement protects interactive and code elements'
     assert.equal(AiPbxPageNumbers.shouldSkipElement(mkEl('P')), false);
 });
 
-test('AiPbxSelectionPill.extractPhoneNumber accepts phone numbers and rejects prose/dates/IPs/years', () => {
+test('AiPbxSelectionPill.extractPhoneNumber accepts phone numbers and rejects prose/dates/IPs/years/decimals/ratios/short-bare', () => {
     assert.equal(AiPbxSelectionPill.extractPhoneNumber('+49 30 1234567'), '+49301234567');
     assert.equal(AiPbxSelectionPill.extractPhoneNumber('0532 123 45 67'), '05321234567');
     assert.equal(AiPbxSelectionPill.extractPhoneNumber('(415) 555-0199'), '4155550199');
-    assert.equal(AiPbxSelectionPill.extractPhoneNumber('19000'), '19000');
     assert.equal(AiPbxSelectionPill.extractPhoneNumber('tel:+905321112233'), '+905321112233');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('+19000'), '+19000');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('tel:19000'), '19000');
+
+    // Bare short numbers (<7 digits), decimals, year ranges, slash ratios, dates, IPs, years, prose
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('10001'), '');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('19000'), '');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('1234.56'), '');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('123456.78'), '');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('2020-2026'), '');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('2020 - 2026'), '');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('1999/2000'), '');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('1920/1080'), '');
     assert.equal(AiPbxSelectionPill.extractPhoneNumber('2026'), '');
     assert.equal(AiPbxSelectionPill.extractPhoneNumber('2026-12-17'), '');
     assert.equal(AiPbxSelectionPill.extractPhoneNumber('10.8.0.1'), '');
     assert.equal(AiPbxSelectionPill.extractPhoneNumber('Hello world 12345'), '');
     assert.equal(AiPbxSelectionPill.extractPhoneNumber('42'), '');
+});
+
+test('AiPbxPhone.ringingCall detects focused tab across multiple ringing portal tabs', async () => {
+    const loadPhone = tabStates => {
+        const ctx = vm.createContext({
+            URL,
+            URLSearchParams,
+            Set,
+            Number,
+            Promise,
+            AbortSignal,
+            AiPbxDial: {
+                hostPermission: origin => ({ origins: [`https://${new URL(origin).hostname}/*`] }),
+                portalTabs: async () => tabStates.map(t => ({ id: t.id })),
+                matchesPortal: () => true,
+            },
+            chrome: {
+                scripting: {
+                    executeScript: async ({ target }) => {
+                        const row = tabStates.find(t => t.id === target.tabId);
+                        return [{ result: row?.state ?? null }];
+                    },
+                },
+                permissions: { contains: async () => true },
+                storage: { local: { get: async () => ({}) } },
+            },
+        });
+        ctx.globalThis = ctx;
+        const src = fs.readFileSync(path.join(extDir, 'browser-phone.js'), 'utf8');
+        vm.runInContext(`${src}\nglobalThis.AiPbxPhone = AiPbxPhone;`, ctx, {
+            filename: 'extension/browser-phone.js',
+        });
+        return ctx.AiPbxPhone;
+    };
+
+    // Two ringing tabs, one focused -> focused must be true so OS notification is suppressed
+    const phoneFocused = loadPhone([
+        { id: 1, state: { token: 't1', state: 'incoming', focused: false, peer: '1001' } },
+        { id: 2, state: { token: 't2', state: 'incoming', focused: true, peer: '1001' } },
+    ]);
+    const resFocused = await phoneFocused.ringingCall('https://pbx.example.com', true);
+    assert.equal(resFocused.focused, true);
+    assert.equal(resFocused.peer, '1001');
+    assert.equal(resFocused.tabId, null);
+
+    // Two ringing tabs, neither focused -> focused is false, peer preserved if unanimous, no ambiguous tabId
+    const phoneUnfocused = loadPhone([
+        { id: 1, state: { token: 't1', state: 'incoming', focused: false, peer: '1002' } },
+        { id: 2, state: { token: 't2', state: 'incoming', focused: false, peer: '1002' } },
+    ]);
+    const resUnfocused = await phoneUnfocused.ringingCall('https://pbx.example.com', true);
+    assert.equal(resUnfocused.focused, false);
+    assert.equal(resUnfocused.peer, '1002');
+    assert.equal(resUnfocused.tabId, null);
+
+    // Single ringing tab -> returns full actionable call with tabId & token
+    const phoneSingle = loadPhone([
+        { id: 7, state: { token: 'tok7', state: 'incoming', focused: false, peer: '1003' } },
+    ]);
+    const resSingle = await phoneSingle.ringingCall('https://pbx.example.com', true);
+    assert.equal(resSingle.focused, false);
+    assert.equal(resSingle.tabId, 7);
+    assert.equal(resSingle.token, 'tok7');
 });

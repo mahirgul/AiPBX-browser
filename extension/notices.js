@@ -14,6 +14,9 @@
     let failures = 0;
     let generation = 0;
     let lastStatus;
+    let activeOrigin = '';
+    let activeCallNotices = false;
+    let lastExtNoticeRefresh = 0;
 
     function status(state) {
         if (lastStatus === state) return;
@@ -76,10 +79,11 @@
             const crmUrl = AiPbxScreenPop.buildUrl(crmUrlTemplate, ring.call.peer);
             if (crmUrl) api.tabs.create({ url: crmUrl }).catch(() => {});
         }
-        // If the user is already looking at the focused AiPBX portal tab, the in-page
+        // If the user is already looking at a focused AiPBX portal tab, the in-page
         // incoming call banner is visible — skip the OS desktop notification.
         if (ring.call?.focused) return;
-        const buttons = ring.call && api.notifications?.onButtonClicked ? [{ title: 'Answer' }, { title: 'Decline' }] : [];
+        const actionable = !!(ring.call?.token && Number.isInteger(ring.call?.tabId));
+        const buttons = actionable && api.notifications?.onButtonClicked ? [{ title: 'Answer' }, { title: 'Decline' }] : [];
         const callerText = ring.call?.peer ? `Incoming call from ${ring.call.peer}. Click to open AiPBX.` : 'Your extension is ringing. Click to open the AiPBX portal.';
         await showNotice(ringPrefix + callID, 'AiPBX incoming call', callerText, buttons);
         if (ringing.get(callID) !== ring) api.notifications?.clear(ringPrefix + callID)?.catch(() => {});
@@ -134,10 +138,12 @@
             if (version !== generation) return;
             if (!pbxOrigin || (!voicemailNotices && !callNotices) ||
                 !await api.permissions.contains({ permissions: ['notifications'] })) {
+                if (pbxOrigin) AiPbxPhone.setExtNotices(pbxOrigin, false).catch(() => {});
                 await api.alarms.clear(alarm);
                 await status('disabled');
                 return;
             }
+            if (!callNotices) AiPbxPhone.setExtNotices(pbxOrigin, false).catch(() => {});
             if (!await api.alarms.get(alarm)) await api.alarms.create(alarm, { periodInMinutes: 1 });
             const origin = new URL(pbxOrigin);
             if (version !== generation || origin.protocol !== 'https:' || origin.origin !== pbxOrigin) return;
@@ -159,12 +165,14 @@
                 });
                 if (version !== generation) return;
                 if (!response.ok) {
+                    AiPbxPhone.setExtNotices(origin.origin, false).catch(() => {});
                     await status(response.status === 401 ? 'sign-in' : 'unavailable');
                     return;
                 }
                 const payload = await response.json();
                 if (version !== generation) return;
                 if (!/^\d+\.\d{2,8}\.\d+\.\d+\.[a-f0-9]{64}$/.test(payload.ticket ?? '')) {
+                    AiPbxPhone.setExtNotices(origin.origin, false).catch(() => {});
                     await status('unavailable');
                     return;
                 }
@@ -200,6 +208,10 @@
                 if (message.event === 'ready') {
                     if (failures > 0) failures = 0;
                     status('connected');
+                    activeOrigin = origin.origin;
+                    activeCallNotices = !!callNotices;
+                    lastExtNoticeRefresh = Date.now();
+                    AiPbxPhone.setExtNotices(origin.origin, !!callNotices).catch(() => {});
                 } else if (message.event === 'voicemail' && voicemailNotices) {
                     notifyVoicemail();
                 } else if (message.event === 'missed-call' && callNotices) {
@@ -209,11 +221,19 @@
                 } else if (message.event === 'call-ring-ended' && ringing.has(message.call_id)) {
                     stopRinging(message.call_id);
                 }
+                if (callNotices && Date.now() - lastExtNoticeRefresh >= 30000) {
+                    lastExtNoticeRefresh = Date.now();
+                    AiPbxPhone.setExtNotices(origin.origin, true).catch(() => {});
+                }
             };
             socket.onclose = () => {
                 clearTimeout(heartbeat);
                 if (connection !== socket) return;
                 connection = null;
+                activeOrigin = '';
+                activeCallNotices = false;
+                lastExtNoticeRefresh = 0;
+                AiPbxPhone.setExtNotices(origin.origin, false).catch(() => {});
                 for (const id of ringing.keys()) stopRinging(id);
                 status('reconnecting');
                 reconnect(version);
@@ -233,6 +253,11 @@
         request = null;
         const socket = connection;
         connection = null;
+        const prevOrigin = activeOrigin;
+        activeOrigin = '';
+        activeCallNotices = false;
+        lastExtNoticeRefresh = 0;
+        if (prevOrigin) AiPbxPhone.setExtNotices(prevOrigin, false).catch(() => {});
         socket?.close();
         for (const id of ringing.keys()) stopRinging(id);
         failures = 0;
@@ -242,7 +267,12 @@
     api.runtime.onStartup.addListener(restart);
     api.runtime.onInstalled.addListener(restart);
     api.alarms.onAlarm.addListener(event => {
-        if (event.name === alarm) connect();
+        if (event.name !== alarm) return;
+        if (connection && activeCallNotices && activeOrigin) {
+            lastExtNoticeRefresh = Date.now();
+            AiPbxPhone.setExtNotices(activeOrigin, true).catch(() => {});
+        }
+        connect();
     });
     api.permissions.onRemoved.addListener(restart);
     api.storage.onChanged.addListener((changes, area) => {
@@ -251,6 +281,9 @@
             return;
         }
         if (area === 'local' && (changes.voicemailNotices || changes.callNotices || changes.pbxOrigin)) {
+            if (changes.pbxOrigin?.oldValue) {
+                AiPbxPhone.setExtNotices(changes.pbxOrigin.oldValue, false).catch(() => {});
+            }
             api.storage.session.remove(['noticeCursor', 'noticeTicket']).catch(() => {});
             if (changes.pbxOrigin || changes.voicemailNotices?.newValue === false) {
                 api.storage.session.set({ voicemailUnread: false }).catch(() => {});
@@ -292,7 +325,7 @@
         if (!id.startsWith(ringPrefix) || (index !== 0 && index !== 1)) return;
         const callID = id.slice(ringPrefix.length);
         const ring = ringing.get(callID);
-        if (!ring?.call) return;
+        if (!ring?.call?.token || !Number.isInteger(ring.call.tabId)) return;
         const result = await AiPbxPhone.commandCall(ring.origin, index === 0 ? 'answer' : 'reject', ring.call).catch(() => null);
         if (index === 0 && result?.ok) {
             await api.tabs.update(ring.call.tabId, { active: true }).catch(() => {});
