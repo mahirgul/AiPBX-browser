@@ -5,7 +5,11 @@
     const DATE_RE = /^\d{4}[-./]\d{1,2}[-./]\d{1,2}$|^\d{1,2}[-./]\d{1,2}[-./]\d{2,4}$/;
     const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
     const YEAR_RE = /^(?:19|20)\d{2}$/;
+    const YEAR_RANGE_RE = /^(?:19|20)\d{2}\s*[-/]\s*(?:19|20)\d{2}$/;
+    const DECIMAL_RE = /^\d+\.\d{1,3}$/;
+    const RATIO_RE = /^\d+\/\d+$/;
     const ALLOWED_CHARS_RE = /^(?:tel:\s*)?[+\d\s().\-/]{3,32}$/i;
+    const SKIP_SELECTION_SELECTOR = 'a[href^="tel:" i], code, pre';
 
     let enabled = false;
     let hostEl = null;
@@ -19,21 +23,35 @@
         const trimmed = raw.trim();
         if (!trimmed || trimmed.length > 36) return '';
         if (!ALLOWED_CHARS_RE.test(trimmed)) return '';
-        if (DATE_RE.test(trimmed) || IPV4_RE.test(trimmed) || YEAR_RE.test(trimmed)) return '';
+        if (DATE_RE.test(trimmed) || IPV4_RE.test(trimmed) || YEAR_RE.test(trimmed) ||
+            YEAR_RANGE_RE.test(trimmed) || DECIMAL_RE.test(trimmed) || RATIO_RE.test(trimmed)) {
+            return '';
+        }
         const cleaned = AiPbxNumber.cleanNumber(trimmed);
         if (!AiPbxNumber.isDialable(cleaned)) return '';
         const digits = cleaned.replace(/\D/g, '');
         const hasPlusOrTel = /^\s*(?:tel:|\+)/i.test(trimmed);
-        if (digits.length < (hasPlusOrTel ? 3 : 5) || digits.length > 20) return '';
+        if (digits.length < (hasPlusOrTel ? 3 : 7) || digits.length > 20) return '';
         return cleaned;
     }
 
+    globalThis.AiPbxSelectionPill = Object.freeze({ extractPhoneNumber });
+
+    if (typeof HTMLElement === 'undefined' || !(document.documentElement instanceof HTMLElement)) return;
+
+    function isInsideSkippedNode(node) {
+        if (!node) return false;
+        const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+        return !!(el && typeof el.closest === 'function' && el.closest(SKIP_SELECTION_SELECTOR));
+    }
+
     function ensurePill() {
+        if (!(document.documentElement instanceof HTMLElement)) return;
         if (hostEl && document.contains(hostEl)) return;
         hostEl = document.createElement('div');
         hostEl.id = 'aipbx-selection-pill-host';
         hostEl.style.cssText = 'position:fixed;top:0;left:0;z-index:2147483647;pointer-events:none;display:none;';
-        const shadow = hostEl.attachShadow({ mode: 'open' });
+        const shadow = hostEl.attachShadow({ mode: 'closed' });
 
         const style = document.createElement('style');
         style.textContent = [
@@ -72,10 +90,12 @@
         pillBtn.appendChild(ico);
         pillBtn.appendChild(pillLabel);
         pillBtn.addEventListener('mousedown', ev => {
+            if (!ev.isTrusted) return;
             ev.preventDefault();
             ev.stopPropagation();
         });
         pillBtn.addEventListener('click', ev => {
+            if (!ev.isTrusted) return;
             ev.preventDefault();
             ev.stopPropagation();
             const num = currentNumber;
@@ -87,16 +107,29 @@
 
         shadow.appendChild(style);
         shadow.appendChild(pillBtn);
-        (document.body || document.documentElement).appendChild(hostEl);
+        document.documentElement.appendChild(hostEl);
     }
 
     function hidePill() {
         currentNumber = '';
+        clearTimeout(showTimer);
+        showTimer = null;
         if (hostEl) hostEl.style.display = 'none';
+    }
+
+    function removePill() {
+        hidePill();
+        if (hostEl) {
+            hostEl.remove();
+            hostEl = null;
+            pillBtn = null;
+            pillLabel = null;
+        }
     }
 
     function showPillAt(number, rect) {
         ensurePill();
+        if (!hostEl || !pillBtn || !pillLabel) return;
         currentNumber = number;
         pillLabel.textContent = `Call ${number}`;
         pillBtn.setAttribute('aria-label', `Call ${number} in AiPBX`);
@@ -133,6 +166,10 @@
             hidePill();
             return;
         }
+        if (isInsideSkippedNode(sel.anchorNode) || isInsideSkippedNode(sel.focusNode)) {
+            hidePill();
+            return;
+        }
         const num = extractPhoneNumber(sel.toString());
         if (!num) {
             hidePill();
@@ -152,8 +189,13 @@
         showTimer = setTimeout(checkSelection, 60);
     }
 
-    document.addEventListener('mouseup', scheduleCheck, true);
+    document.addEventListener('mouseup', ev => {
+        if (!ev.isTrusted) return;
+        if (hostEl && ev.target === hostEl) return;
+        scheduleCheck();
+    }, true);
     document.addEventListener('keyup', ev => {
+        if (!ev.isTrusted) return;
         if (ev.key === 'Escape') {
             hidePill();
             return;
@@ -161,6 +203,7 @@
         if (ev.shiftKey || ev.key === 'Shift') scheduleCheck();
     }, true);
     document.addEventListener('mousedown', ev => {
+        if (!ev.isTrusted) return;
         if (hostEl && ev.target !== hostEl) hidePill();
     }, true);
     window.addEventListener('scroll', hidePill, true);
@@ -171,10 +214,8 @@
             (config.telMode === undefined && config.telSites?.includes(location.origin));
         const pillOn = config.selectionPill !== false;
         enabled = !!config.pbxOrigin && pillOn && siteAllowed && location.origin !== config.pbxOrigin;
-        if (!enabled) hidePill();
+        if (!enabled) removePill();
     }
-
-    globalThis.AiPbxSelectionPill = Object.freeze({ extractPhoneNumber });
 
     api.storage.local.get(keys).then(applyState);
     api.storage.onChanged.addListener((changes, area) => {
