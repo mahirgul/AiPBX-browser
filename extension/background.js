@@ -75,7 +75,7 @@ let telRegistration = Promise.resolve();
 
 function syncTelSites() {
     const update = telRegistration.catch(() => {}).then(async () => {
-        const { pbxOrigin, telMode, telSites = [], detectNumbers } = await api.storage.local.get(['pbxOrigin', 'telMode', 'telSites', 'detectNumbers']);
+        const { pbxOrigin, telMode, telSites = [], detectNumbers, selectionPill } = await api.storage.local.get(['pbxOrigin', 'telMode', 'telSites', 'detectNumbers', 'selectionPill']);
         const matches = [];
         if (pbxOrigin && telMode === 'all' && await api.permissions.contains(AiPbxDial.allWebsites)) {
             matches.push(...AiPbxDial.allWebsites.origins);
@@ -96,7 +96,9 @@ function syncTelSites() {
         }
         const [existing] = await api.scripting.getRegisteredContentScripts({ ids: [telScriptId] });
         if (matches.length) {
-            const scripts = detectNumbers ? ['phone-number.js', 'tel-links.js', 'page-numbers.js'] : ['phone-number.js', 'tel-links.js'];
+            const scripts = ['phone-number.js', 'tel-links.js'];
+            if (selectionPill !== false) scripts.push('selection-pill.js');
+            if (detectNumbers) scripts.push('page-numbers.js');
             const settings = { id: telScriptId, matches, js: scripts, runAt: 'document_idle' };
             if (existing) await api.scripting.updateContentScripts([settings]);
             else await api.scripting.registerContentScripts([settings]);
@@ -117,7 +119,7 @@ api.runtime.onStartup.addListener(restoreTelSites);
 api.permissions.onAdded.addListener(restoreTelSites);
 api.permissions.onRemoved.addListener(restoreTelSites);
 api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.pbxOrigin || changes.telMode || changes.detectNumbers)) restoreTelSites();
+    if (area === 'local' && (changes.pbxOrigin || changes.telMode || changes.detectNumbers || changes.selectionPill)) restoreTelSites();
 });
 
 let popoutWindowId = null;

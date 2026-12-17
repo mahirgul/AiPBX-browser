@@ -26,6 +26,9 @@ function loadExtensionModules() {
             getElementById() { return null; },
             body: null,
         },
+        window: {
+            addEventListener() {},
+        },
         chrome: {
             storage: {
                 local: { get: async () => ({}) },
@@ -47,14 +50,18 @@ function loadExtensionModules() {
     const pageNumbersSrc = fs.readFileSync(path.join(extDir, 'page-numbers.js'), 'utf8');
     vm.runInContext(pageNumbersSrc, context, { filename: 'extension/page-numbers.js' });
 
+    const selectionPillSrc = fs.readFileSync(path.join(extDir, 'selection-pill.js'), 'utf8');
+    vm.runInContext(selectionPillSrc, context, { filename: 'extension/selection-pill.js' });
+
     return {
         AiPbxNumber: context.AiPbxNumber,
         AiPbxScreenPop: context.AiPbxScreenPop,
         AiPbxPageNumbers: context.AiPbxPageNumbers,
+        AiPbxSelectionPill: context.AiPbxSelectionPill,
     };
 }
 
-const { AiPbxNumber, AiPbxScreenPop, AiPbxPageNumbers } = loadExtensionModules();
+const { AiPbxNumber, AiPbxScreenPop, AiPbxPageNumbers, AiPbxSelectionPill } = loadExtensionModules();
 
 test('AiPbxNumber.cleanNumber & parseNumber handle tel: URIs and formatting', () => {
     assert.equal(AiPbxNumber.cleanNumber(' +90 (532) 111-22-33 '), '+905321112233');
@@ -135,4 +142,17 @@ test('AiPbxPageNumbers.shouldSkipElement protects interactive and code elements'
     assert.equal(AiPbxPageNumbers.shouldSkipElement(mkEl('SPAN', { classes: ['aipbx-c2c-wrap'] })), true);
     assert.equal(AiPbxPageNumbers.shouldSkipElement(mkEl('SPAN', { insideInteractive: true })), true);
     assert.equal(AiPbxPageNumbers.shouldSkipElement(mkEl('P')), false);
+});
+
+test('AiPbxSelectionPill.extractPhoneNumber accepts phone numbers and rejects prose/dates/IPs/years', () => {
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('+49 30 1234567'), '+49301234567');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('0532 123 45 67'), '05321234567');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('(415) 555-0199'), '4155550199');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('19000'), '19000');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('tel:+905321112233'), '+905321112233');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('2026'), '');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('2026-12-17'), '');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('10.8.0.1'), '');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('Hello world 12345'), '');
+    assert.equal(AiPbxSelectionPill.extractPhoneNumber('42'), '');
 });

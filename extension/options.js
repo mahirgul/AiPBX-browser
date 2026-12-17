@@ -148,6 +148,14 @@ async function updatePhoneLinks(enable) {
 
 element('tel-toggle').addEventListener('click', () => updatePhoneLinks(!allPhoneLinksEnabled));
 element('tel-legacy-off').addEventListener('click', () => updatePhoneLinks(false));
+element('selection-pill').addEventListener('change', async event => {
+    const checked = event.target.checked;
+    await api.storage.local.set({ selectionPill: checked });
+    await api.runtime.sendMessage({ type: 'syncTelSites' }).catch(() => {});
+    element('tel-status').textContent = checked
+        ? 'Floating call button enabled for selected phone numbers on allowed websites.'
+        : 'Floating call button turned off.';
+});
 element('detect-numbers').addEventListener('change', async event => {
     const checked = event.target.checked;
     await api.storage.local.set({ detectNumbers: checked });
@@ -217,6 +225,7 @@ async function initialize() {
     element('call-notices').checked = !!config.callNotices;
     element('crm-url-template').value = config.crmUrlTemplate || '';
     element('crm-auto-pop').checked = !!config.crmAutoPop;
+    element('selection-pill').checked = config.selectionPill !== false;
     element('detect-numbers').checked = !!config.detectNumbers;
     renderNoticeStatus((await api.storage.session.get('noticeStatus')).noticeStatus);
     renderExample();
