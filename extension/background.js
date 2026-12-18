@@ -15,7 +15,7 @@ async function updateMenu() {
         await new Promise((resolve, reject) => {
             chrome.contextMenus.create({
                 id: menuId,
-                title: reviewBeforeCalling === false ? 'Call selected number in AiPBX' : 'Prepare selected number in AiPBX',
+                title: reviewBeforeCalling === true ? 'Prepare selected number in AiPBX' : 'Call selected number in AiPBX',
                 contexts: ['selection'],
                 documentUrlPatterns: ['https://*/*'],
             }, () => {
@@ -53,7 +53,7 @@ async function openReview(number, windowId, message = '') {
 
 async function handleNumber(number, config, windowId) {
     number = AiPbxDial.cleanNumber(number);
-    if (config.reviewBeforeCalling !== false) return openReview(number, windowId);
+    if (config.reviewBeforeCalling === true) return openReview(number, windowId);
     try {
         await AiPbxDial.send(config.pbxOrigin, AiPbxDial.formatNumber(number, config), true, windowId);
         return true;
@@ -201,7 +201,7 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
     if (message?.type === 'sendNumber' && fromDialer && /^\+?\d{1,20}$/.test(message.number ?? '')) {
         (async () => {
             const config = await api.storage.local.get(dialSettings);
-            const direct = config.reviewBeforeCalling === false;
+            const direct = true;
             const number = message.internal === true && /^[0-9]{2,8}$/.test(message.number)
                 ? message.number : AiPbxDial.formatNumber(message.number, config);
             await AiPbxDial.send(config.pbxOrigin, number, direct, sender.tab?.windowId);

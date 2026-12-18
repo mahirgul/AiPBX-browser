@@ -217,7 +217,7 @@ async function initialize() {
         }
     }
     element('selection-menu').checked = !!config.selectionMenu;
-    element('review-before-calling').checked = config.reviewBeforeCalling !== false;
+    element('review-before-calling').checked = config.reviewBeforeCalling === true;
     element('convert-plus').checked = !!config.convertPlus;
     prefix.value = config.outsidePrefix || '';
     extensionLength.value = config.extensionLength ?? 6;
