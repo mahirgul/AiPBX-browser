@@ -32,7 +32,7 @@ function updateConfig(changes) {
     const portal = config.pbxOrigin;
     element('portal-links').hidden = !portal;
     prepare.disabled = !portal;
-    prepare.textContent = config.reviewBeforeCalling === false ? 'Call in AiPBX' : 'Prepare in AiPBX';
+    prepare.textContent = 'Call in AiPBX';
     if (portal) {
         element('portal').href = portal;
         element('missed').href = new URL('/my-phone?tab=history&filter=missed', portal);
@@ -80,7 +80,7 @@ function renderRecents(items) {
         btn.addEventListener('click', () => {
             number.value = num;
             number.dispatchEvent(new Event('input'));
-            if (config.reviewBeforeCalling === false) element('dial').requestSubmit();
+            if (config.reviewBeforeCalling !== true) element('dial').requestSubmit();
             else number.focus();
         });
         li.appendChild(btn);

@@ -34,8 +34,11 @@ const AiPbxDial = (() => {
         }
     }
 
-    async function sendToTab(tabId, origin, value, direct) {
-        if (direct) await api.tabs.update(tabId, { active: true });
+    async function sendToTab(tabId, origin, value, direct, tabWindowId) {
+        if (direct) {
+            if (tabWindowId !== undefined) await api.windows?.update?.(tabWindowId, { focused: true }).catch(() => {});
+            await api.tabs.update(tabId, { active: true });
+        }
         const injection = api.scripting.executeScript({
             target: { tabId },
             world: direct ? 'MAIN' : 'ISOLATED',
@@ -45,7 +48,10 @@ const AiPbxDial = (() => {
         // Never retry a direct request if its outcome is unknown after injection.
         const [result] = await (direct ? injection : injection.catch(() => []));
         if (result?.result !== true) return false;
-        if (!direct) await api.tabs.update(tabId, { active: true });
+        if (!direct) {
+            if (tabWindowId !== undefined) await api.windows?.update?.(tabWindowId, { focused: true }).catch(() => {});
+            await api.tabs.update(tabId, { active: true });
+        }
         return true;
     }
 
@@ -102,8 +108,16 @@ const AiPbxDial = (() => {
             throw new Error('Save settings to grant access to your AiPBX portal.');
         }
 
-        for (const tab of await portalTabs(origin, windowId === undefined ? { currentWindow: true } : { windowId })) {
-            if (await sendToTab(tab.id, origin, value, direct)) return;
+        const sameWindowTabs = await portalTabs(origin, windowId === undefined ? { currentWindow: true } : { windowId });
+        const allWindowTabs = await portalTabs(origin, {});
+        const seen = new Set();
+        const orderedTabs = [...sameWindowTabs, ...allWindowTabs].filter(tab => {
+            if (seen.has(tab.id)) return false;
+            seen.add(tab.id);
+            return true;
+        });
+        for (const tab of orderedTabs) {
+            if (await sendToTab(tab.id, origin, value, direct, tab.windowId)) return;
         }
 
         const tab = await api.tabs.create({ url: origin, active: direct, windowId });
@@ -111,7 +125,7 @@ const AiPbxDial = (() => {
             if (!matchesPortal(await waitForTab(tab.id), origin)) {
                 throw new Error('The portal redirected. Check its address and sign in first.');
             }
-            if (!await sendToTab(tab.id, origin, value, direct)) {
+            if (!await sendToTab(tab.id, origin, value, direct, tab.windowId)) {
                 throw new Error('Quick dial is unavailable. Open the portal and sign in, then try again.');
             }
         } catch (error) {
